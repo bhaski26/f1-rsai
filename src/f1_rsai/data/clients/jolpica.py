@@ -42,3 +42,38 @@ class JolpicaClient:
             raise ValueError("Jolpica API response must be a JSON object.")
 
         return data
+
+    def get_pages(
+        self,
+        endpoint: str,
+        page_size: int = 100,
+        params: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch all raw API pages from a paginated Jolpica endpoint."""
+
+        if page_size <= 0:
+            raise ValueError("page_size must be greater than zero.")
+
+        base_params = dict(params or {})
+        pages: list[dict[str, Any]] = []
+        offset = 0
+
+        while True:
+            request_params = {
+                **base_params,
+                "limit": page_size,
+                "offset": offset,
+            }
+
+            page = self.get(endpoint, request_params)
+            pages.append(page)
+
+            mrdata = page.get("MRData", {})
+            total = int(mrdata.get("total", "0"))
+
+            offset += page_size
+
+            if offset >= total:
+                break
+
+        return pages
