@@ -1,0 +1,76 @@
+{
+  "metadata": {
+    "source": "jolpica",
+    "endpoint": "2024/4/laps",
+    "page_number": 10,
+    "page_size": 100,
+    "retrieved_at": "2026-09-22T06:01:21.786752+00:00"
+  },
+  "data": {
+    "MRData": {
+      "xmlns": "",
+      "series": "f1",
+      "url": "https://api.jolpi.ca/ergast/f1/2024/4/laps/",
+      "limit": "100",
+      "offset": "900",
+      "total": "905",
+      "RaceTable": {
+        "season": "2024",
+        "round": "4",
+        "Races": [
+          {
+            "season": "2024",
+            "round": "4",
+            "url": "https://en.wikipedia.org/wiki/2024_Japanese_Grand_Prix",
+            "raceName": "Japanese Grand Prix",
+            "Circuit": {
+              "circuitId": "suzuka",
+              "url": "https://en.wikipedia.org/wiki/Suzuka_International_Racing_Course",
+              "circuitName": "Suzuka Circuit",
+              "Location": {
+                "lat": "34.8431",
+                "long": "136.541",
+                "locality": "Suzuka",
+                "country": "Japan"
+              }
+            },
+            "date": "2024-04-07",
+            "time": "05:00:00Z",
+            "Laps": [
+              {
+                "number": "53",
+                "Timings": [
+                  {
+                    "driverId": "norris",
+                    "time": "1:35.721",
+                    "position": "5"
+                  },
+                  {
+                    "driverId": "alonso",
+                    "time": "1:34.726",
+                    "position": "6"
+                  },
+                  {
+                    "driverId": "russell",
+                    "time": "1:34.902",
+                    "position": "7"
+                  },
+                  {
+                    "driverId": "piastri",
+                    "time": "1:36.611",
+                    "position": "8"
+                  },
+                  {
+                    "driverId": "hamilton",
+                    "time": "1:35.773",
+                    "position": "9"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -27,10 +27,12 @@ class JolpicaRawIngestor:
     ) -> list[Path]:
         """Fetch all pages and save them under a timestamped acquisition."""
 
+        request_params = dict(params or {})
+
         pages = self.client.get_pages(
             endpoint=endpoint,
             page_size=page_size,
-            params=params,
+            params=request_params,
         )
 
         retrieved_at = datetime.now(timezone.utc)
@@ -74,5 +76,32 @@ class JolpicaRawIngestor:
             )
 
             saved_paths.append(output_path)
+
+        reported_total = 0
+
+        if pages:
+            first_mrdata = pages[0].get("MRData", {})
+            reported_total = int(first_mrdata.get("total", "0"))
+
+        manifest = {
+            "source": "jolpica",
+            "endpoint": endpoint,
+            "retrieved_at": retrieved_at.isoformat(),
+            "request": {
+                "page_size": page_size,
+                "params": request_params,
+            },
+            "pagination": {
+                "pages_fetched": len(pages),
+                "reported_total": reported_total,
+            },
+        }
+
+        manifest_path = acquisition_dir / "manifest.json"
+
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2),
+            encoding="utf-8",
+        )
 
         return saved_paths

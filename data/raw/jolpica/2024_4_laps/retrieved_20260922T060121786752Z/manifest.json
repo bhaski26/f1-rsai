@@ -1,0 +1,13 @@
+{
+  "source": "jolpica",
+  "endpoint": "2024/4/laps",
+  "retrieved_at": "2026-09-22T06:01:21.786752+00:00",
+  "request": {
+    "page_size": 100,
+    "params": {}
+  },
+  "pagination": {
+    "pages_fetched": 10,
+    "reported_total": 905
+  }
+}

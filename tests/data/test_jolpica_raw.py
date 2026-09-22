@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from f1_rsai.data.ingestion.jolpica_raw import JolpicaRawIngestor
@@ -100,3 +101,38 @@ def test_fetch_and_save_does_not_overwrite_previous_acquisition(
 
     assert first_paths[0].exists()
     assert second_paths[0].exists()
+
+def test_fetch_and_save_writes_acquisition_manifest(tmp_path: Path):
+    """Each acquisition should contain an auditable manifest."""
+
+    ingestor = JolpicaRawIngestor(
+        client=FakeJolpicaClient(),
+        raw_dir=tmp_path,
+    )
+
+    paths = ingestor.fetch_and_save(
+        endpoint="2024/4/laps",
+        page_size=2,
+        params={"example": "value"},
+    )
+
+    manifest_path = paths[0].parent / "manifest.json"
+
+    assert manifest_path.exists()
+
+    manifest = json.loads(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    assert manifest["source"] == "jolpica"
+    assert manifest["endpoint"] == "2024/4/laps"
+
+    assert manifest["request"]["page_size"] == 2
+    assert manifest["request"]["params"] == {
+        "example": "value",
+    }
+
+    assert manifest["pagination"]["pages_fetched"] == 2
+    assert manifest["pagination"]["reported_total"] == 3
+
+    assert "retrieved_at" in manifest
