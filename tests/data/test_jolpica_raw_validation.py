@@ -103,9 +103,7 @@ def test_missing_mrdata_fails(tmp_path: Path):
 
     page_path = acquisition_dir / "page_0001.json"
 
-    payload = json.loads(
-        page_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(page_path.read_text(encoding="utf-8"))
 
     del payload["data"]["MRData"]
 
@@ -120,6 +118,7 @@ def test_missing_mrdata_fails(tmp_path: Path):
     ):
         JolpicaRawValidator().validate(acquisition_dir)
 
+
 def test_pagination_offset_mismatch_fails(tmp_path: Path):
     """Pagination offsets must advance by the requested page size."""
 
@@ -127,9 +126,7 @@ def test_pagination_offset_mismatch_fails(tmp_path: Path):
 
     page_path = acquisition_dir / "page_0002.json"
 
-    payload = json.loads(
-        page_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(page_path.read_text(encoding="utf-8"))
 
     payload["data"]["MRData"]["offset"] = "999"
 
@@ -144,6 +141,7 @@ def test_pagination_offset_mismatch_fails(tmp_path: Path):
     ):
         JolpicaRawValidator().validate(acquisition_dir)
 
+
 def test_pagination_limit_mismatch_fails(tmp_path: Path):
     """Every page must report the requested page size."""
 
@@ -151,9 +149,7 @@ def test_pagination_limit_mismatch_fails(tmp_path: Path):
 
     page_path = acquisition_dir / "page_0001.json"
 
-    payload = json.loads(
-        page_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(page_path.read_text(encoding="utf-8"))
 
     payload["data"]["MRData"]["limit"] = "50"
 
@@ -168,6 +164,7 @@ def test_pagination_limit_mismatch_fails(tmp_path: Path):
     ):
         JolpicaRawValidator().validate(acquisition_dir)
 
+
 def test_pagination_total_mismatch_fails(tmp_path: Path):
     """Every page must report the same total."""
 
@@ -175,9 +172,7 @@ def test_pagination_total_mismatch_fails(tmp_path: Path):
 
     page_path = acquisition_dir / "page_0002.json"
 
-    payload = json.loads(
-        page_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(page_path.read_text(encoding="utf-8"))
 
     payload["data"]["MRData"]["total"] = "999"
 
@@ -191,6 +186,7 @@ def test_pagination_total_mismatch_fails(tmp_path: Path):
         match="total",
     ):
         JolpicaRawValidator().validate(acquisition_dir)
+
 
 def test_partial_final_page_passes(tmp_path: Path):
     """A final page may contain fewer records than the requested page size."""
@@ -241,4 +237,3 @@ def test_partial_final_page_passes(tmp_path: Path):
         )
 
     JolpicaRawValidator().validate(acquisition_dir)
-

@@ -25,9 +25,7 @@ class JolpicaRawValidator:
         manifest_path = acquisition_path / "manifest.json"
 
         if not manifest_path.is_file():
-            raise JolpicaRawValidationError(
-                f"Missing acquisition manifest: {manifest_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing acquisition manifest: {manifest_path}")
 
         manifest = self._read_json(manifest_path)
 
@@ -64,18 +62,12 @@ class JolpicaRawValidator:
         """Read a JSON object from disk."""
 
         try:
-            data = json.loads(
-                path.read_text(encoding="utf-8")
-            )
+            data = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
-            raise JolpicaRawValidationError(
-                f"Invalid JSON: {path}"
-            ) from exc
+            raise JolpicaRawValidationError(f"Invalid JSON: {path}") from exc
 
         if not isinstance(data, dict):
-            raise JolpicaRawValidationError(
-                f"Expected JSON object: {path}"
-            )
+            raise JolpicaRawValidationError(f"Expected JSON object: {path}")
 
         return data
 
@@ -97,14 +89,11 @@ class JolpicaRawValidator:
 
         if missing_fields:
             raise JolpicaRawValidationError(
-                "Manifest missing required fields: "
-                + ", ".join(sorted(missing_fields))
+                "Manifest missing required fields: " + ", ".join(sorted(missing_fields))
             )
 
         if manifest["source"] != "jolpica":
-            raise JolpicaRawValidationError(
-                "Manifest source must be 'jolpica'."
-            )
+            raise JolpicaRawValidationError("Manifest source must be 'jolpica'.")
 
     def _validate_page(
         self,
@@ -122,60 +111,40 @@ class JolpicaRawValidator:
         data = payload.get("data")
 
         if not isinstance(metadata, dict):
-            raise JolpicaRawValidationError(
-                f"Missing or invalid metadata: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing or invalid metadata: {page_path}")
 
         if not isinstance(data, dict):
-            raise JolpicaRawValidationError(
-                f"Missing or invalid data object: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing or invalid data object: {page_path}")
 
         if metadata.get("source") != "jolpica":
-            raise JolpicaRawValidationError(
-                f"Invalid source metadata: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Invalid source metadata: {page_path}")
 
         if metadata.get("endpoint") != manifest["endpoint"]:
-            raise JolpicaRawValidationError(
-                f"Endpoint mismatch: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Endpoint mismatch: {page_path}")
 
         if metadata.get("page_number") != expected_page_number:
-            raise JolpicaRawValidationError(
-                f"Page numbering mismatch: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Page numbering mismatch: {page_path}")
 
         mrdata = data.get("MRData")
 
         if not isinstance(mrdata, dict):
-            raise JolpicaRawValidationError(
-                f"Missing MRData object: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing MRData object: {page_path}")
 
         if "offset" not in mrdata:
-            raise JolpicaRawValidationError(
-                f"Missing pagination offset: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing pagination offset: {page_path}")
 
         if "limit" not in mrdata:
-            raise JolpicaRawValidationError(
-                f"Missing pagination limit: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing pagination limit: {page_path}")
 
         if "total" not in mrdata:
-            raise JolpicaRawValidationError(
-                f"Missing pagination total: {page_path}"
-            )
+            raise JolpicaRawValidationError(f"Missing pagination total: {page_path}")
 
         try:
             offset = int(mrdata["offset"])
             limit = int(mrdata["limit"])
             total = int(mrdata["total"])
         except (TypeError, ValueError) as exc:
-            raise JolpicaRawValidationError(
-                f"Invalid pagination values: {page_path}"
-            ) from exc
+            raise JolpicaRawValidationError(f"Invalid pagination values: {page_path}") from exc
 
         expected_offset = (expected_page_number - 1) * expected_page_size
 

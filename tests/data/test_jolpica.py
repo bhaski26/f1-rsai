@@ -61,10 +61,11 @@ def test_jolpica_client_rejects_non_object_json() -> None:
     client.session.get = Mock(return_value=mock_response)
 
     with pytest.raises(
-        ValueError,
+        TypeError,
         match="Jolpica API response must be a JSON object",
     ):
         client.get("2024/4/results")
+
 
 def test_get_passes_limit_and_offset(monkeypatch):
     """get() should pass pagination parameters to the API."""
@@ -133,6 +134,7 @@ def test_get_preserves_custom_params(monkeypatch):
         "offset": 20,
         "some_future_parameter": "value",
     }
+
 
 def test_get_pages_fetches_all_pages(monkeypatch):
     """get_pages() should continue until all records are fetched."""

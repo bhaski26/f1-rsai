@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,16 +35,12 @@ class JolpicaRawIngestor:
             params=request_params,
         )
 
-        retrieved_at = datetime.now(timezone.utc)
+        retrieved_at = datetime.now(UTC)
         timestamp = retrieved_at.strftime("%Y%m%dT%H%M%S%fZ")
 
         safe_endpoint = endpoint.strip("/").replace("/", "_")
 
-        acquisition_dir = (
-            self.raw_dir
-            / safe_endpoint
-            / f"retrieved_{timestamp}"
-        )
+        acquisition_dir = self.raw_dir / safe_endpoint / f"retrieved_{timestamp}"
 
         acquisition_dir.mkdir(
             parents=True,
@@ -54,10 +50,7 @@ class JolpicaRawIngestor:
         saved_paths: list[Path] = []
 
         for page_number, page in enumerate(pages, start=1):
-            output_path = (
-                acquisition_dir
-                / f"page_{page_number:04d}.json"
-            )
+            output_path = acquisition_dir / f"page_{page_number:04d}.json"
 
             payload = {
                 "metadata": {

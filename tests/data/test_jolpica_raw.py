@@ -102,6 +102,7 @@ def test_fetch_and_save_does_not_overwrite_previous_acquisition(
     assert first_paths[0].exists()
     assert second_paths[0].exists()
 
+
 def test_fetch_and_save_writes_acquisition_manifest(tmp_path: Path):
     """Each acquisition should contain an auditable manifest."""
 
@@ -120,9 +121,7 @@ def test_fetch_and_save_writes_acquisition_manifest(tmp_path: Path):
 
     assert manifest_path.exists()
 
-    manifest = json.loads(
-        manifest_path.read_text(encoding="utf-8")
-    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     assert manifest["source"] == "jolpica"
     assert manifest["endpoint"] == "2024/4/laps"

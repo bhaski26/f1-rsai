@@ -98,9 +98,7 @@ def test_profile_counts_observed_records(tmp_path: Path):
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["reported_total"] == 3
     assert profile["observed_records"] == 3
@@ -111,9 +109,7 @@ def test_profile_identifies_lap_range(tmp_path: Path):
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["lap_range"] == {
         "min": 1,
@@ -128,9 +124,7 @@ def test_profile_counts_drivers(tmp_path: Path):
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["unique_drivers"] == 2
 
@@ -145,9 +139,7 @@ def test_profile_counts_records_per_lap(tmp_path: Path):
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["records_per_lap"] == {
         1: 2,
@@ -164,15 +156,9 @@ def test_profile_detects_duplicate_driver_lap_pairs(
 
     page_path = acquisition_dir / "page_0001.json"
 
-    payload = json.loads(
-        page_path.read_text(encoding="utf-8")
-    )
+    payload = json.loads(page_path.read_text(encoding="utf-8"))
 
-    timings = (
-        payload["data"]["MRData"]["RaceTable"]["Races"][0][
-            "Laps"
-        ][0]["Timings"]
-    )
+    timings = payload["data"]["MRData"]["RaceTable"]["Races"][0]["Laps"][0]["Timings"]
 
     timings.append(
         {
@@ -187,14 +173,11 @@ def test_profile_detects_duplicate_driver_lap_pairs(
         encoding="utf-8",
     )
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["duplicate_driver_lap_count"] == 1
-    assert profile["duplicate_driver_lap_pairs"] == [
-        ["driver_a", 1]
-    ]
+    assert profile["duplicate_driver_lap_pairs"] == [["driver_a", 1]]
+
 
 def test_profile_reports_driver_lap_ranges(
     tmp_path: Path,
@@ -203,9 +186,7 @@ def test_profile_reports_driver_lap_ranges(
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["driver_lap_ranges"] == {
         "driver_a": {
@@ -220,24 +201,18 @@ def test_profile_reports_driver_lap_ranges(
         },
     }
 
+
 def test_find_internal_lap_gaps() -> None:
     """Internal missing laps should be identified."""
 
-    assert find_internal_lap_gaps(
-        [1, 2, 3, 4, 5]
-    ) == []
+    assert find_internal_lap_gaps([1, 2, 3, 4, 5]) == []
 
-    assert find_internal_lap_gaps(
-        [1, 2, 4, 5]
-    ) == [3]
+    assert find_internal_lap_gaps([1, 2, 4, 5]) == [3]
 
-    assert find_internal_lap_gaps(
-        [1, 2, 5, 6, 8]
-    ) == [3, 4, 7]
+    assert find_internal_lap_gaps([1, 2, 5, 6, 8]) == [3, 4, 7]
 
-    assert find_internal_lap_gaps(
-        [1]
-    ) == []
+    assert find_internal_lap_gaps([1]) == []
+
 
 def test_profile_reports_internal_gap_summary(
     tmp_path: Path,
@@ -246,9 +221,7 @@ def test_profile_reports_internal_gap_summary(
 
     acquisition_dir = create_profile_acquisition(tmp_path)
 
-    profile = JolpicaRawProfiler().profile(
-        acquisition_dir
-    )
+    profile = JolpicaRawProfiler().profile(acquisition_dir)
 
     assert profile["internal_gap_driver_count"] == 0
     assert profile["drivers_with_internal_gaps"] == []

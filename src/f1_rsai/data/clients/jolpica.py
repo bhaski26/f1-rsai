@@ -39,7 +39,7 @@ class JolpicaClient:
         data: Any = response.json()
 
         if not isinstance(data, dict):
-            raise ValueError("Jolpica API response must be a JSON object.")
+            raise TypeError("Jolpica API response must be a JSON object.")
 
         return data
 
