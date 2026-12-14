@@ -10,6 +10,10 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from f1_rsai.data.canonical import CanonicalLapRecord, QualityFlag
+from f1_rsai.features.eligibility import (
+    ObservationRejectionReason,
+    evaluate_observation,
+)
 
 MODELING_READINESS_REPORT_VERSION = "1.0.0"
 
@@ -213,12 +217,22 @@ def _group_records(
     return grouped_records
 
 
-def _is_valid_lap_time(
-    lap_time_seconds: float,
-) -> bool:
-    """Determine whether a lap time is finite and positive."""
+_CURRENT_REJECTION_MAPPING = {
+    ObservationRejectionReason.MISSING_LAP_TIME: (PairRejectionReason.MISSING_CURRENT_LAP_TIME),
+    ObservationRejectionReason.INVALID_LAP_TIME: (PairRejectionReason.INVALID_CURRENT_LAP_TIME),
+    ObservationRejectionReason.QUALITY_FLAG_NOT_ACCEPTED: (
+        PairRejectionReason.CURRENT_QUALITY_FLAG_NOT_ACCEPTED
+    ),
+}
 
-    return math.isfinite(lap_time_seconds) and lap_time_seconds > 0
+
+_TARGET_REJECTION_MAPPING = {
+    ObservationRejectionReason.MISSING_LAP_TIME: (PairRejectionReason.MISSING_TARGET_LAP_TIME),
+    ObservationRejectionReason.INVALID_LAP_TIME: (PairRejectionReason.INVALID_TARGET_LAP_TIME),
+    ObservationRejectionReason.QUALITY_FLAG_NOT_ACCEPTED: (
+        PairRejectionReason.TARGET_QUALITY_FLAG_NOT_ACCEPTED
+    ),
+}
 
 
 def _evaluate_candidate_pair(
@@ -228,42 +242,36 @@ def _evaluate_candidate_pair(
     target_records: Sequence[CanonicalLapRecord],
     config: ModelingReadinessConfig,
 ) -> tuple[PairRejectionReason, ...]:
-    """Evaluate structural eligibility of a candidate next-lap pair."""
+    """Evaluate structural eligibility using shared observation rules."""
 
     reasons: list[PairRejectionReason] = []
 
     if target_lap_number != current_lap_number + 1:
         reasons.append(PairRejectionReason.NON_CONSECUTIVE_LAPS)
 
-    if len(current_records) != 1:
+    current_reasons = evaluate_observation(
+        records=current_records,
+        accepted_quality_flags=config.accepted_quality_flags,
+    )
+
+    target_reasons = evaluate_observation(
+        records=target_records,
+        accepted_quality_flags=config.accepted_quality_flags,
+    )
+
+    if ObservationRejectionReason.DUPLICATE_LAP in current_reasons:
         reasons.append(PairRejectionReason.DUPLICATE_CURRENT_LAP)
 
-    if len(target_records) != 1:
+    if ObservationRejectionReason.DUPLICATE_LAP in target_reasons:
         reasons.append(PairRejectionReason.DUPLICATE_TARGET_LAP)
 
-    if len(current_records) == 1:
-        current_record = current_records[0]
+    for reason in current_reasons:
+        if reason != ObservationRejectionReason.DUPLICATE_LAP:
+            reasons.append(_CURRENT_REJECTION_MAPPING[reason])
 
-        if current_record.lap_time_seconds is None:
-            reasons.append(PairRejectionReason.MISSING_CURRENT_LAP_TIME)
-
-        elif not _is_valid_lap_time(current_record.lap_time_seconds):
-            reasons.append(PairRejectionReason.INVALID_CURRENT_LAP_TIME)
-
-        if current_record.quality_flag not in config.accepted_quality_flags:
-            reasons.append(PairRejectionReason.CURRENT_QUALITY_FLAG_NOT_ACCEPTED)
-
-    if len(target_records) == 1:
-        target_record = target_records[0]
-
-        if target_record.lap_time_seconds is None:
-            reasons.append(PairRejectionReason.MISSING_TARGET_LAP_TIME)
-
-        elif not _is_valid_lap_time(target_record.lap_time_seconds):
-            reasons.append(PairRejectionReason.INVALID_TARGET_LAP_TIME)
-
-        if target_record.quality_flag not in config.accepted_quality_flags:
-            reasons.append(PairRejectionReason.TARGET_QUALITY_FLAG_NOT_ACCEPTED)
+    for reason in target_reasons:
+        if reason != ObservationRejectionReason.DUPLICATE_LAP:
+            reasons.append(_TARGET_REJECTION_MAPPING[reason])
 
     return tuple(reasons)
 
