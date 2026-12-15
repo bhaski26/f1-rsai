@@ -219,3 +219,9 @@ __marimo__/
 
 # Generated processed datasets
 data/processed/
+
+# Generated FastF1 historical snapshots
+/data/raw/fastf1/
+
+# External provider caches
+data/cache/
