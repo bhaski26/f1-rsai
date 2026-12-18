@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pandas as pd
 import pytest
@@ -11,6 +11,8 @@ from f1_rsai.data.clients.fastf1 import (
     FastF1ClientError,
     FastF1SessionRequest,
 )
+from f1_rsai.data.fastf1_cache import FastF1CacheError
+from f1_rsai.data.fastf1_errors import AcquisitionFailureKind
 
 
 @pytest.fixture
@@ -75,21 +77,47 @@ def session():
 
 @pytest.fixture
 def provider(monkeypatch, session):
+    monkeypatch.delenv(
+        "FASTF1_AUTH_METHOD",
+        raising=False,
+    )
+
     configure = Mock()
+    set_enabled = Mock()
+    offline_mode = Mock()
+    set_auth_method = Mock()
     get_session = Mock(return_value=session)
 
     monkeypatch.setattr(
-        "f1_rsai.data.clients.fastf1.fastf1.Cache.configure",
+        "fastf1.Cache.configure",
         configure,
     )
 
     monkeypatch.setattr(
-        "f1_rsai.data.clients.fastf1.fastf1.get_session",
+        "fastf1.Cache.set_enabled",
+        set_enabled,
+    )
+
+    monkeypatch.setattr(
+        "fastf1.Cache.offline_mode",
+        offline_mode,
+    )
+
+    monkeypatch.setattr(
+        "fastf1.set_auth_method",
+        set_auth_method,
+    )
+
+    monkeypatch.setattr(
+        "fastf1.get_session",
         get_session,
     )
 
     return SimpleNamespace(
         configure=configure,
+        set_enabled=set_enabled,
+        offline_mode=offline_mode,
+        set_auth_method=set_auth_method,
         get_session=get_session,
         session=session,
     )
@@ -97,7 +125,9 @@ def provider(monkeypatch, session):
 
 @pytest.fixture
 def client(tmp_path):
-    return FastF1Client(cache_dir=tmp_path / "fastf1")
+    return FastF1Client(
+        cache_dir=tmp_path / "fastf1",
+    )
 
 
 @pytest.fixture
@@ -169,7 +199,21 @@ def test_cache_configuration(
 
     assert client.cache_dir.is_dir()
 
-    provider.configure.assert_called_once_with(cache_dir=str(client.cache_dir))
+    provider.configure.assert_called_once_with(
+        cache_dir=str(client.cache_dir),
+        force_renew=False,
+        ignore_version=False,
+        use_requests_cache=True,
+    )
+
+    provider.set_enabled.assert_called_once_with()
+
+    provider.offline_mode.assert_called_once_with(False)
+
+    assert provider.set_auth_method.call_args_list == [
+        call(None),
+        call(None),
+    ]
 
 
 def test_cache_path_is_absolute(client):
@@ -217,7 +261,14 @@ def test_successful_acquisition(
     assert data.event_name == "Japanese Grand Prix"
     assert data.session_name == "Race"
 
-    assert data.session_date == datetime(2024, 4, 7, 5, 0, tzinfo=UTC).replace(tzinfo=None)
+    assert data.session_date == datetime(
+        2024,
+        4,
+        7,
+        5,
+        0,
+        tzinfo=UTC,
+    ).replace(tzinfo=None)
 
     assert data.retrieved_at.tzinfo == UTC
     assert data.provider_version
@@ -285,8 +336,12 @@ def test_wrong_round(
     with pytest.raises(
         FastF1ClientError,
         match="round does not match",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 def test_wrong_session(
@@ -299,8 +354,12 @@ def test_wrong_session(
     with pytest.raises(
         FastF1ClientError,
         match="not a race",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 def test_wrong_season(
@@ -308,13 +367,22 @@ def test_wrong_season(
     provider,
     request_data,
 ):
-    provider.session.date = datetime(2023, 4, 7, tzinfo=UTC).replace(tzinfo=None)
+    provider.session.date = datetime(
+        2023,
+        4,
+        7,
+        tzinfo=UTC,
+    ).replace(tzinfo=None)
 
     with pytest.raises(
         FastF1ClientError,
         match="season does not match",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 def test_missing_session_date(
@@ -327,8 +395,12 @@ def test_missing_session_date(
     with pytest.raises(
         FastF1ClientError,
         match="date is unavailable",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.MISSING_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 @pytest.mark.parametrize(
@@ -360,8 +432,12 @@ def test_empty_table(
     with pytest.raises(
         FastF1ClientError,
         match="contains no records",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.MISSING_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 @pytest.mark.parametrize(
@@ -407,8 +483,12 @@ def test_missing_required_column(
     with pytest.raises(
         FastF1ClientError,
         match="missing required columns",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 def test_duplicate_columns(
@@ -426,20 +506,26 @@ def test_duplicate_columns(
     with pytest.raises(
         FastF1ClientError,
         match="duplicate columns",
-    ):
+    ) as exc_info:
         client.fetch_race(request_data)
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
+    assert exc_info.value.attempts == 1
+    assert exc_info.value.retryable is False
 
 
 def test_invalid_table_type():
     with pytest.raises(
         FastF1ClientError,
         match="must be a pandas DataFrame",
-    ):
+    ) as exc_info:
         FastF1Client._validate_table(
             "Invalid table",
             [],
             set(),
         )
+
+    assert exc_info.value.kind == AcquisitionFailureKind.INVALID_DATA
 
 
 def test_missing_lap_time_is_preserved(
@@ -504,7 +590,34 @@ def test_provider_failure_is_wrapped(
     ) as exc_info:
         client.fetch_race(request_data)
 
-    assert exc_info.value.__cause__ is original_error
+    error = exc_info.value
+
+    assert error.kind == AcquisitionFailureKind.UNKNOWN
+    assert error.attempts == 1
+    assert error.retryable is False
+
+    if failure_stage == "configure":
+        assert isinstance(
+            error.__cause__,
+            FastF1CacheError,
+        )
+
+        assert error.__cause__.__cause__ is original_error
+
+        provider.get_session.assert_not_called()
+        provider.session.load.assert_not_called()
+        provider.set_auth_method.assert_not_called()
+
+    else:
+        assert error.__cause__ is original_error
+
+        assert provider.set_auth_method.call_args_list == [
+            call(None),
+            call(None),
+        ]
+
+        if failure_stage == "get_session":
+            provider.session.load.assert_not_called()
 
 
 def test_keyboard_interrupt_is_not_swallowed(
@@ -516,3 +629,8 @@ def test_keyboard_interrupt_is_not_swallowed(
 
     with pytest.raises(KeyboardInterrupt):
         client.fetch_race(request_data)
+
+    assert provider.set_auth_method.call_args_list == [
+        call(None),
+        call(None),
+    ]

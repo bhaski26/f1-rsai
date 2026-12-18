@@ -27,6 +27,10 @@ class FastF1RawValidationError(ValueError):
     """Raised when a historical snapshot fails validation."""
 
 
+class FastF1RawStorageError(FastF1RawValidationError):
+    """Raised when snapshot storage cannot be accessed."""
+
+
 @dataclass(frozen=True, slots=True)
 class ValidatedFastF1Snapshot:
     """Validated manifest, provider tables and integrity report."""
@@ -83,7 +87,10 @@ class FastF1RawValidator:
         except FastF1RawValidationError:
             raise
 
-        except (OSError, ValueError) as exc:
+        except OSError as exc:
+            raise FastF1RawStorageError("Unable to read snapshot manifest.") from exc
+
+        except ValueError as exc:
             raise FastF1RawValidationError("Unable to read snapshot manifest.") from exc
 
         if not isinstance(manifest, dict):
@@ -348,7 +355,7 @@ class FastF1RawValidator:
             payload = path.read_bytes()
 
         except OSError as exc:
-            raise FastF1RawValidationError(f"Unable to read table file: {name}") from exc
+            raise FastF1RawStorageError(f"Unable to read table file: {name}") from exc
 
         self._require(
             type(metadata["size_bytes"]) is int
@@ -535,7 +542,7 @@ class FastF1RawValidator:
             actual_files = {path.name for path in acquisition_dir.iterdir()}
 
         except OSError as exc:
-            raise FastF1RawValidationError("Unable to inspect snapshot directory.") from exc
+            raise FastF1RawStorageError("Unable to inspect snapshot directory.") from exc
 
         self._require(
             actual_files == expected_files,

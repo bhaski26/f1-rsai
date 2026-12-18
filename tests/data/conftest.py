@@ -5,3 +5,5 @@ __all__ = [
     "session_data",
     "snapshot",
 ]
+
+from tests.data.provider_health_fixture import isolated_provider_health  # noqa: F401
