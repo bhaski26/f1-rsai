@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,12 @@ from f1_rsai.data.clients.fastf1 import (
 from f1_rsai.data.fastf1_contract import (
     FastF1ContractError,
     validate_fastf1_table,
+)
+from f1_rsai.data.fastf1_publication_binding import (
+    FastF1PublicationBinding,
+)
+from f1_rsai.data.fastf1_publication_identity import (
+    FastF1PublicationIdentity,
 )
 from f1_rsai.data.fastf1_storage import (
     FASTF1_RAW_SCHEMA_VERSION,
@@ -39,6 +46,19 @@ __all__ = [
     "FastF1RawIngestionError",
     "FastF1RawIngestor",
     "calculate_sha256",
+]
+
+
+PublicationCallback = Callable[[Path], None]
+
+PublicationBindingCallback = Callable[
+    [FastF1PublicationBinding],
+    None,
+]
+
+IdentityPublicationCallback = Callable[
+    [Path, FastF1PublicationIdentity],
+    None,
 ]
 
 
@@ -166,8 +186,21 @@ class FastF1RawIngestor:
     def save(
         self,
         data: FastF1SessionData,
+        *,
+        before_publication: PublicationCallback | None = None,
+        bind_publication: PublicationBindingCallback | None = None,
+        before_identity_publication: IdentityPublicationCallback | None = None,
     ) -> Path:
         """Persist a snapshot under an interprocess race lock."""
+
+        if before_publication is not None and not callable(before_publication):
+            raise FastF1RawIngestionError("Publication callback must be callable.")
+
+        if before_identity_publication is not None and not callable(before_identity_publication):
+            raise FastF1RawIngestionError("Identity publication callback must be callable.")
+
+        if bind_publication is not None and not callable(bind_publication):
+            raise FastF1RawIngestionError("Publication binding callback must be callable.")
 
         if data.retrieved_at.utcoffset() is None:
             raise FastF1RawIngestionError("Retrieval timestamp must be timezone-aware.")
@@ -196,6 +229,9 @@ class FastF1RawIngestor:
                     data,
                     race_dir,
                     acquisition_dir,
+                    before_publication=before_publication,
+                    bind_publication=bind_publication,
+                    before_identity_publication=before_identity_publication,
                 )
 
         except Timeout as exc:
@@ -216,8 +252,12 @@ class FastF1RawIngestor:
         data: FastF1SessionData,
         race_dir: Path,
         acquisition_dir: Path,
+        *,
+        before_publication: PublicationCallback | None = None,
+        bind_publication: PublicationBindingCallback | None = None,
+        before_identity_publication: IdentityPublicationCallback | None = None,
     ) -> Path:
-        """Persist and validate a snapshot while holding its race lock."""
+        """Validate and publish while holding the race lock."""
 
         if acquisition_dir.exists() or acquisition_dir.is_symlink():
             raise FastF1RawIngestionError(f"Snapshot already exists: {acquisition_dir}")
@@ -281,6 +321,40 @@ class FastF1RawIngestor:
 
             if acquisition_dir.exists() or acquisition_dir.is_symlink():
                 raise FastF1RawIngestionError(f"Snapshot already exists: {acquisition_dir}")
+
+            # The destination has been checked while holding
+            # the race lock. Persist publication intent before
+            # making the validated snapshot visible.
+            identity = FastF1PublicationIdentity.from_directory(temporary_dir)
+
+            binding = None
+
+            if bind_publication is not None:
+                binding = FastF1PublicationBinding.capture(
+                    temporary_dir,
+                    acquisition_dir,
+                )
+
+                bind_publication(binding)
+
+            if before_publication is not None:
+                before_publication(acquisition_dir)
+
+            if binding is not None:
+                binding.verify_staging()
+
+            if before_identity_publication is not None:
+                before_identity_publication(
+                    acquisition_dir,
+                    identity,
+                )
+
+            identity.verify(temporary_dir)
+
+            if acquisition_dir.exists() or acquisition_dir.is_symlink():
+                raise FastF1RawIngestionError(
+                    f"Publication destination changed: " f"{acquisition_dir}"
+                )
 
             temporary_dir.rename(acquisition_dir)
 
