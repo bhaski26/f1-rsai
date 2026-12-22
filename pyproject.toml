@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11,<3.13"
 
 dependencies = [
+    "scipy==1.17.1",
     "numpy>=2.0",
     "pandas>=2.2",
     "pyarrow>=17.0",
@@ -25,6 +26,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "scipy-stubs==1.17.1.5",
     "pytest>=8.3",
     "ruff>=0.6",
     "black>=24.8",
