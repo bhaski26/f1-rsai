@@ -13,6 +13,7 @@ from f1_rsai.modeling.race_simulation_contract import (
 from f1_rsai.modeling.race_simulation_events import SimulationRaceEvent
 from f1_rsai.modeling.race_vehicle_simulation import (
     VehicleSimulationState,
+    stops_after_pit_closure,
 )
 from f1_rsai.modeling.tyre_degradation_contract import (
     degradation_fingerprint,
@@ -255,10 +256,10 @@ def retain_strategy(
 ) -> SimulationStrategyDecision:
     entry = state.entry_for(driver_id)
 
-    stops = tuple(
-        stop
-        for stop in entry.planned_stops
-        if not (event.pit_lane_closed and stop.pit_lap == event.race_lap)
+    stops = (
+        stops_after_pit_closure(state, driver_id, event.race_lap)
+        if event.pit_lane_closed
+        else entry.planned_stops
     )
 
     return SimulationStrategyDecision(

@@ -5,86 +5,69 @@
 
 ## Overview
 
-F1-RSAI is an independent software engineering and research
-project focused on modeling, simulating, evaluating and
-optimizing Formula 1 race strategies using publicly available
-historical data.
+F1-RSAI is an independent software engineering and research project focused
+on modeling, simulating, evaluating and optimizing Formula 1 race strategies
+using publicly available historical data.
 
-The project combines data engineering, statistical modeling,
-machine learning, probabilistic simulation and optimization.
-
-Its long-term objective is to answer questions such as:
-
-- When should a driver pit?
-- Which tyre compound should be selected?
-- How many pit stops are optimal?
-- How does tyre degradation influence strategy?
-- How should strategy respond to weather and race-control events?
-- What outcomes are likely under uncertain race conditions?
-- Which strategies remain robust when assumptions change?
+The project combines data engineering, statistical modeling, machine
+learning, probabilistic simulation and optimization. It investigates
+pit-stop timing, tyre selection, degradation, weather, race-control events,
+uncertain outcomes and robust strategy selection.
 
 ## Current Development Status
 
-**Current phase: Phase 4 - Advanced Predictive Modeling**
+**Current phase: Phase 7 - Race Simulation and Probabilistic Evaluation**
 
-**Current milestone: Resilient FastF1 Acquisition**
+The baseline historical data, predictive modeling, tyre degradation and
+strategy optimization layers are implemented. Phase 7 integrates them into
+race simulation, adaptive strategy and probabilistic evaluation.
 
-The project is under active development.
-
-The historical data foundation, baseline analytics and
-baseline race-pace prediction engine have been implemented.
-
-Advanced predictive modeling is being developed on top of
-a validated, reproducible historical data acquisition system.
+Phase 7 has passed the full regression acceptance gate with 7,979 tests passed, 10 platform-dependent tests skipped and zero failures. Phase 8 is the next development phase.
 
 ## Implemented Capabilities
 
-### Historical Data Foundation
+### Historical Data and Analytics
 
-- Jolpica historical lap-data acquisition.
-- Raw data persistence.
-- Canonical lap schemas.
-- Data validation and profiling.
-- Parquet storage and integrity verification.
-- Data-source comparison and quality assessment.
-
-### Baseline Analytics
-
-- Historical lap-time analysis.
-- Anomaly detection.
-- Missing-data analysis.
-- Driver-level chronological observations.
-- Modeling readiness assessment.
-
-### Baseline Predictive Modeling
-
-- Leakage-aware historical feature engineering.
-- Chronological dataset splitting.
-- Statistical race-pace baselines.
-- Ridge regression.
-- Random Forest regression.
-- Histogram Gradient Boosting regression.
-- Model evaluation and comparison.
-- Prediction interfaces.
-- Model artifact persistence and integrity verification.
+- Jolpica historical lap-data acquisition and raw persistence.
+- Canonical lap and extended race-session schemas.
+- Data validation, profiling and Parquet integrity verification.
+- Historical lap-time, anomaly and missing-data analysis.
+- Leakage-aware feature engineering and chronological evaluation.
 
 ### FastF1 Acquisition
 
-- Online race-session acquisition.
-- Cache-only acquisition through isolated subprocesses.
-- Snapshot-only acquisition and replay.
-- Provider cache ownership and lifecycle management.
-- Authentication configuration and offline prohibition.
-- Python-level network and process isolation.
-- Restricted worker environment inheritance.
-- Structured acquisition failure classification.
-- Bounded retry behavior.
-- Provider state restoration and quarantine.
-- Versioned race-session snapshots.
-- Snapshot discovery and temporal selection.
-- Manifest and table integrity validation.
-- Interrupted-publication recovery.
-- Concurrency and subprocess lifecycle testing.
+- Online, cache-only subprocess and snapshot-only acquisition.
+- Cache ownership, authentication and offline network restrictions.
+- Restricted worker environments and structured failure handling.
+- Bounded retries, provider restoration and quarantine.
+- Versioned snapshot discovery, selection and manifest validation.
+- Interrupted-publication recovery and lifecycle tests.
+
+### Predictive Modeling and Tyre Degradation
+
+- Statistical race-pace baselines and regression models.
+- Model evaluation, uncertainty and artifact integrity.
+- Hierarchical tyre degradation inference and compound effects.
+- Bounded early-age inference and fitted degradation integration.
+
+### Pit Strategy Optimization
+
+- Physical tyre inventory, optional remounting and stint constraints.
+- Pit-loss and remaining-race forecasts.
+- Bounded candidate enumeration and strategy ranking.
+- Traffic, neutralization and dynamic replanning.
+- Scenario-based uncertainty, risk and paired strategy evaluation.
+
+### Race Simulation and Probabilistic Evaluation
+
+- Immutable race state and vehicle progression.
+- Fitted dry and assumed wet-tyre performance.
+- Deterministic event simulation and adaptive pit strategy.
+- Independent chronological lap crossings and lapped traffic.
+- Classification, red-flag suspension and standing/rolling restarts.
+- Full-race and conditional mid-race Monte Carlo.
+- Paired strategy alternatives and empirical outcome distributions.
+- Reproducible seeds, provenance fingerprints and deterministic replay.
 
 ## System Architecture
 
@@ -113,13 +96,8 @@ Strategy Generation and Optimization
 Probabilistic Strategy Evaluation
           |
           v
-Explainable Decision Support
+Explainable Decision Support (planned)
 ```
-
-The architecture is being implemented incrementally.
-
-The complete simulation, optimization and real-time
-decision-support components are not yet implemented.
 
 ## Development Roadmap
 
@@ -129,34 +107,17 @@ decision-support components are not yet implemented.
 | 1 | Historical data foundation | Complete |
 | 2 | Baseline analytics and modeling readiness | Complete |
 | 3 | Baseline predictive modeling | Complete |
-| 4 | Advanced predictive modeling | In progress |
-| 5 | Tyre degradation modeling | Planned |
-| 6 | Pit-stop and strategy optimization | Planned |
-| 7 | Race simulation and probabilistic evaluation | Planned |
+| 4 | Advanced predictive modeling | Baseline implemented |
+| 5 | Tyre degradation modeling | Baseline implemented |
+| 6 | Pit-stop and strategy optimization | Baseline implemented |
+| 7 | Race simulation and probabilistic evaluation | Complete |
 | 8 | Real-time telemetry and strategy intelligence | Planned |
 | 9 | Explainable strategy recommendations | Planned |
 | 10 | Interactive strategy dashboard | Planned |
 | 11 | Production engineering and deployment | Planned |
 
-Completed phases refer to their defined baseline scope,
-not every possible future enhancement.
-
-## Current Phase
-
-Phase 4 includes:
-
-1. Expanded historical data acquisition.
-2. Multi-race and multi-season datasets.
-3. Extended canonical race-session schemas.
-4. Dataset validation and persistence.
-5. Race-context feature engineering.
-6. Race-level chronological splitting.
-7. Advanced predictive models.
-8. Hyperparameter optimization.
-9. Predictive uncertainty estimation.
-10. Cross-race and cross-season evaluation.
-11. Model diagnostics and champion selection.
-12. Integration and regression verification.
+Completed phases refer to their defined baseline scope, not every possible
+future enhancement.
 
 ## Installation
 
@@ -180,31 +141,27 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-Dependency requirements are defined in `pyproject.toml`.
-
-The FastF1 integration currently pins FastF1 3.10.0
-and requests-cache 1.3.3.
-
-Windows is the primary verified development environment.
+Dependency requirements are defined in `pyproject.toml`. The FastF1
+integration pins FastF1 3.10.0 and requests-cache 1.3.3. Windows is the
+primary verified development environment.
 
 ## Quality Verification
 
 ```cmd
-ruff check src tests experiments
-black --check src tests experiments
+ruff check .
+black --check .
 mypy src
 python -m pytest -q -rs --tb=short
 python -m pip check
 git diff --check
 ```
 
-The project uses automated testing and static analysis to
-protect implemented behavior during incremental development.
+The final Phase 7 acceptance gate includes all prior-phase regression tests,
+not only the filtered race simulation suite.
 
-## Reference Data Verification
+## Reference Data and Baseline Results
 
-The current FastF1 reference race is the 2024 Japanese
-Grand Prix.
+The initial FastF1 reference race is the 2024 Japanese Grand Prix.
 
 | Table | Rows |
 |---|---:|
@@ -214,26 +171,14 @@ Grand Prix.
 | Results | 20 |
 | Total | 1174 |
 
-Real cached acquisition and repeated data consistency
-have been verified for this reference race.
+Real cached acquisition and repeated data consistency were verified for this
+reference race. These figures describe the reference experiment, not
+comprehensive cross-race or cross-season validation.
 
-Comprehensive cross-race and cross-season validation
-remains part of Phase 4.
-
-## Baseline Modeling Results
-
-Initial race-pace modeling experiments used chronological
-evaluation on historical Japanese Grand Prix lap data.
-
-A rolling-median baseline was selected using validation
-performance rather than model complexity.
-
-The initial experiments establish a reproducible modeling
-workflow, not evidence of generalization across Formula 1
-circuits or seasons.
-
-More complex models will be retained only when supported
-by appropriate experimental evidence.
+Initial historical race-pace experiments selected a rolling-median baseline
+using chronological validation performance rather than model complexity.
+These experiments establish a reproducible modeling workflow, not evidence
+of generalization across every circuit or season.
 
 ## Documentation
 
@@ -243,11 +188,14 @@ by appropriate experimental evidence.
 | [Data Sources](docs/DATA_SOURCES.md) | Historical data-source assessment |
 | [Canonical Schema](docs/CANONICAL_SCHEMA.md) | Canonical data architecture |
 | [Canonical Lap Schema](docs/CANONICAL_LAP_SCHEMA.md) | Canonical lap-record contract |
-| [FastF1 Acquisition](docs/FASTF1_ACQUISITION.md) | Acquisition architecture, operation and limitations |
+| [FastF1 Acquisition](docs/FASTF1_ACQUISITION.md) | Acquisition operation and limitations |
+| [Phase 4](docs/PHASE4_ADVANCED_PACE_MODELING.md) | Advanced predictive modeling |
+| [Phase 5](docs/PHASE5_TYRE_DEGRADATION_INTELLIGENCE.md) | Tyre degradation inference |
+| [Phase 6](docs/PHASE_6_PIT_STRATEGY_OPTIMIZATION.md) | Pit strategy optimization |
+| [Phase 7](docs/PHASE_7_RACE_SIMULATION.md) | Race simulation, conditional Monte Carlo and acceptance |
 
-The original research specification is preserved as a
-historical design document. This README reflects the
-current implementation roadmap.
+The original research specification is preserved as a historical design
+document. This README reflects the implementation roadmap.
 
 ## Repository Organization
 
@@ -264,84 +212,46 @@ f1-rsai/
     LICENSE
 ```
 
-Additional components are introduced as their
-implementation becomes necessary.
-
-Generated datasets, provider caches and local artifacts
-are managed separately from source code.
+Generated datasets, provider caches and local artifacts are managed
+separately from source code.
 
 ## Research Principles
 
-### Correctness over complexity
-
-Prefer a simpler method when it provides more reliable
-or better-supported results.
-
-### Evidence over assumptions
-
-Architectural and modeling decisions must be supported
-by experiments, measurements or established reasoning.
-
-### Information leakage prevention
-
-Predictions must use only information available at
-the relevant decision point.
-
-### Reproducibility
-
-Data, configuration, code versions and experimental
-conditions must be traceable.
-
-### Explicit uncertainty
-
-Probabilistic outcomes must not be presented as
-certain predictions.
-
-### Scientific validity
-
-Model performance must be evaluated using appropriate
-temporal and cross-race validation.
-
-### Reliability
-
-Failures must be detected, classified and handled
-without silently compromising data integrity.
+- **Correctness over complexity:** Prefer reliable, supported methods.
+- **Evidence over assumptions:** Make modeling assumptions explicit.
+- **Information leakage prevention:** Use only information available at
+  the relevant decision point.
+- **Reproducibility:** Trace data, configuration, artifacts and code.
+- **Explicit uncertainty:** Probabilistic outcomes are not certainties.
+- **Scientific validity:** Require appropriate temporal and cross-race evaluation.
+- **Reliability:** Detect failures without silently compromising integrity.
 
 ## Limitations
 
-Public Formula 1 data cannot reproduce the full
-information available to professional race teams.
+Public Formula 1 data cannot reproduce the information available to teams.
+Unknown fuel loads, incomplete tyre and vehicle information, limited
+competitor strategy detail, provider availability, changing conditions
+and sporting rules constrain the models.
 
-Important limitations include:
+Wet-weather dynamics, traffic exposure, incident probabilities and restart
+behavior include explicit research approximations. Simulated outcome
+probabilities are conditional on their scenario assumptions. Further
+historical calibration, detailed telemetry validation and live system
+engineering remain necessary.
 
-- Incomplete tyre-state information.
-- Unknown exact fuel loads.
-- Incomplete vehicle dynamics.
-- Limited competitor strategy information.
-- Provider availability and historical coverage.
-- Historical observations that may not have been
-  available at the original decision time.
-- Uncertainty in weather, traffic and race-control events.
-- Differences between historical seasons and regulations.
-
-Python-level acquisition isolation is not equivalent
-to an operating-system security sandbox.
-
-The project does not currently claim production-ready
-live race-strategy recommendations.
+Python-level acquisition isolation is not equivalent to an operating-system
+security sandbox. The project does not claim production-ready live
+race-strategy recommendations.
 
 ## Disclaimer
 
-F1-RSAI is an independent research and engineering project.
+F1-RSAI is an independent research and engineering project. It is not
+affiliated with, endorsed by or representative of Formula 1, the FIA or
+any Formula 1 team.
 
-It is not affiliated with, endorsed by or representative
-of Formula 1, the FIA or any Formula 1 team.
-
-Strategy outputs are experimental results based on
-publicly available observations and modeled assumptions.
+Strategy outputs are experimental results based on publicly available
+observations and modeled assumptions.
 
 ## License
 
-This project is released under the MIT License.
-
-See [LICENSE](LICENSE) for details.
+This project is released under the MIT License. See [LICENSE](LICENSE).

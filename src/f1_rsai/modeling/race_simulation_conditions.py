@@ -122,6 +122,7 @@ class SimulationConditionAdjustment:
     weather: SimulationWeather
     previous_condition: PitTrackCondition
     configuration: SimulationConditionConfig
+    tyre_weather_penalty_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         validate_finite_number(
@@ -130,13 +131,26 @@ class SimulationConditionAdjustment:
             minimum=0.001,
         )
 
+        validate_finite_number(
+            "tyre_weather_penalty_seconds",
+            self.tyre_weather_penalty_seconds,
+            minimum=0.0,
+        )
+
     @property
     def weather_adjusted_seconds(self) -> float:
-        return self.driving_time_seconds * self.configuration.weather_multiplier(self.weather)
+        return (
+            self.driving_time_seconds * self.configuration.weather_multiplier(self.weather)
+            + self.tyre_weather_penalty_seconds
+        )
 
     @property
     def weather_delay_seconds(self) -> float:
-        return self.weather_adjusted_seconds - self.driving_time_seconds
+        """Common surface slowdown, excluding the separate tyre mismatch loss."""
+        return (
+            self.driving_time_seconds * self.configuration.weather_multiplier(self.weather)
+            - self.driving_time_seconds
+        )
 
     @property
     def neutralization_delay_seconds(self) -> float:
@@ -156,6 +170,7 @@ class SimulationConditionAdjustment:
         return (
             self.driving_time_seconds
             + self.weather_delay_seconds
+            + self.tyre_weather_penalty_seconds
             + self.neutralization_delay_seconds
             + self.restart_loss_seconds
         )

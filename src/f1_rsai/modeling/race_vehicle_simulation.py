@@ -1,18 +1,16 @@
 """Integrated vehicle, tyre inventory and pit execution simulation."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import isclose
 
-from f1_rsai.modeling.pit_loss_contract import (
-    PitLossRequest,
-)
-from f1_rsai.modeling.pit_loss_model import (
-    PitLossModel,
-)
+from f1_rsai.modeling.pit_loss_contract import PitLossRequest
+from f1_rsai.modeling.pit_loss_model import PitLossModel
 from f1_rsai.modeling.pit_strategy_contract import (
     PlannedPitStop,
     StrategyTyreInventory,
 )
+from f1_rsai.modeling.pit_tyre_inventory import PitInventoryPolicy
+from f1_rsai.modeling.race_physical_tyre_plan import PhysicalTyrePlan
 from f1_rsai.modeling.race_simulation_contract import (
     RaceSimulationError,
     RaceSimulationState,
@@ -30,9 +28,16 @@ from f1_rsai.modeling.race_vehicle_dynamics import (
     SimulationVehicleModel,
     SimulationVehicleState,
 )
+from f1_rsai.modeling.race_vehicle_inventory import (
+    exchange_vehicle_inventory,
+    synchronize_vehicle_inventory,
+    validate_vehicle_future_stops,
+)
+from f1_rsai.modeling.race_weather_tyre_performance import SIMULATION_TYRE_COMPOUNDS
 from f1_rsai.modeling.tyre_degradation_contract import (
     DRY_TYRE_COMPOUNDS,
     TyreDegradationCompound,
+    TyreDegradationError,
     degradation_fingerprint,
     validate_finite_number,
 )
@@ -44,10 +49,14 @@ class SimulationVehicleEntry:
     inventory: StrategyTyreInventory
     planned_stops: tuple[PlannedPitStop, ...] = ()
     executed_stops: tuple[PlannedPitStop, ...] = ()
-
     used_compounds: tuple[TyreDegradationCompound, ...] = ()
 
+    inventory_policy: PitInventoryPolicy = field(default_factory=PitInventoryPolicy)
+
     def __post_init__(self) -> None:
+        if not isinstance(self.inventory_policy, PitInventoryPolicy):
+            raise RaceSimulationError("Invalid vehicle inventory policy.")
+
         if not isinstance(self.planned_stops, tuple):
             raise RaceSimulationError("Planned stops must be immutable.")
 
@@ -56,24 +65,37 @@ class SimulationVehicleEntry:
 
         all_stops = self.executed_stops + self.planned_stops
 
+        if any(not isinstance(stop, PlannedPitStop) for stop in all_stops):
+            raise RaceSimulationError("Invalid vehicle pit stop.")
+
         laps = tuple(stop.pit_lap for stop in all_stops)
 
         if laps != tuple(sorted(set(laps))):
             raise RaceSimulationError("Pit stops must be unique and chronological.")
 
-        sets = tuple(stop.tyre_set_id for stop in all_stops)
+        if not self.inventory_policy.allow_remounting:
+            sets = tuple(stop.tyre_set_id for stop in all_stops)
 
-        if len(sets) != len(set(sets)):
-            raise RaceSimulationError("Repeated tyre allocation is unsupported.")
+            if len(sets) != len(set(sets)):
+                raise RaceSimulationError("Repeated tyre allocation is unsupported.")
 
         if any(tyre.set_id == self.vehicle.tyre.set_id for tyre in self.inventory.available_sets):
             raise RaceSimulationError("Mounted tyre is available in inventory.")
 
-        for stop in self.planned_stops:
-            tyre = self.inventory.set_for(stop.tyre_set_id)
+        synchronized = synchronize_vehicle_inventory(
+            self.inventory,
+            self.vehicle.tyre,
+        )
 
-            if not tyre.available:
-                raise RaceSimulationError("Planned replacement tyre is unavailable.")
+        if synchronized != self.inventory:
+            raise RaceSimulationError("Mounted tyre inventory age mismatch.")
+
+        if not self.inventory_policy.allow_remounting:
+            for stop in self.planned_stops:
+                tyre = self.inventory.set_for(stop.tyre_set_id)
+
+                if not tyre.available:
+                    raise RaceSimulationError("Planned replacement tyre is unavailable.")
 
         if not isinstance(self.used_compounds, tuple):
             raise RaceSimulationError("Compound history must be immutable.")
@@ -91,7 +113,11 @@ class SimulationVehicleEntry:
             )
 
         if any(
-            not isinstance(compound, TyreDegradationCompound) or compound not in DRY_TYRE_COMPOUNDS
+            not isinstance(
+                compound,
+                TyreDegradationCompound,
+            )
+            or compound not in SIMULATION_TYRE_COMPOUNDS
             for compound in self.used_compounds
         ):
             raise RaceSimulationError("Invalid compound history.")
@@ -101,6 +127,9 @@ class SimulationVehicleEntry:
 
         if self.vehicle.tyre.compound not in self.used_compounds:
             raise RaceSimulationError("Mounted compound missing from history.")
+
+        if len(self.used_compounds) > len(self.executed_stops) + 1:
+            raise RaceSimulationError("Compound history exceeds possible stints.")
 
         for stop in self.executed_stops:
             compound = self.inventory.set_for(stop.tyre_set_id).compound
@@ -113,31 +142,15 @@ class SimulationVehicleEntry:
             "used_compounds": [compound.value for compound in self.used_compounds],
             "vehicle": self.vehicle.fingerprint(),
             "inventory": [
-                {
-                    "set_id": tyre.set_id,
-                    "compound": tyre.compound.value,
-                    "age_laps": tyre.age_laps,
-                    "available": tyre.available,
-                }
+                tyre.payload()
                 for tyre in sorted(
                     self.inventory.sets,
                     key=lambda item: item.set_id,
                 )
             ],
-            "planned_stops": [
-                {
-                    "pit_lap": stop.pit_lap,
-                    "tyre_set_id": stop.tyre_set_id,
-                }
-                for stop in self.planned_stops
-            ],
-            "executed_stops": [
-                {
-                    "pit_lap": stop.pit_lap,
-                    "tyre_set_id": stop.tyre_set_id,
-                }
-                for stop in self.executed_stops
-            ],
+            "planned_stops": [stop.payload() for stop in self.planned_stops],
+            "executed_stops": [stop.payload() for stop in self.executed_stops],
+            "inventory_policy": (self.inventory_policy.payload()),
         }
 
     def fingerprint(self) -> str:
@@ -172,6 +185,38 @@ class VehicleSimulationState:
             if any(stop.pit_lap > driver.completed_laps for stop in entry.executed_stops):
                 raise RaceSimulationError("Executed stop belongs to a future lap.")
 
+            if not entry.planned_stops:
+                continue
+
+            # Phase 6 validates dry strategy plans only. Wet-weather allocations
+            # must be replayed against the complete physical inventory instead.
+            dry_only = all(
+                compound in DRY_TYRE_COMPOUNDS for compound in entry.used_compounds
+            ) and all(tyre.compound in DRY_TYRE_COMPOUNDS for tyre in entry.inventory.sets)
+
+            if not dry_only:
+                PhysicalTyrePlan(
+                    completed_laps=driver.completed_laps,
+                    scheduled_laps=self.race.configuration.scheduled_laps,
+                    mounted=entry.vehicle.tyre,
+                    inventory=entry.inventory,
+                    stops=entry.planned_stops,
+                    policy=entry.inventory_policy,
+                )
+            else:
+                validate_vehicle_future_stops(
+                    driver_id=driver.driver_id,
+                    circuit_id=(self.race.configuration.circuit_id),
+                    completed_laps=driver.completed_laps,
+                    scheduled_laps=(self.race.configuration.scheduled_laps),
+                    mounted=entry.vehicle.tyre,
+                    inventory=entry.inventory,
+                    used_compounds=entry.used_compounds,
+                    completed_pit_stops=len(entry.executed_stops),
+                    stops=entry.planned_stops,
+                    policy=entry.inventory_policy,
+                )
+
     def entry_for(
         self,
         driver_id: str,
@@ -199,6 +244,62 @@ class VehicleSimulationState:
         return degradation_fingerprint(self.payload())
 
 
+def stops_after_pit_closure(
+    state: VehicleSimulationState,
+    driver_id: str,
+    race_lap: int,
+) -> tuple[PlannedPitStop, ...]:
+    """Remove a blocked stop and discard a continuation only if it is invalid."""
+    entry = state.entry_for(driver_id)
+    remaining = tuple(stop for stop in entry.planned_stops if stop.pit_lap != race_lap)
+    if remaining == entry.planned_stops or not remaining:
+        return remaining
+
+    driver = state.race.driver_for(driver_id)
+    try:
+        PhysicalTyrePlan(
+            completed_laps=driver.completed_laps,
+            scheduled_laps=state.race.configuration.scheduled_laps,
+            mounted=entry.vehicle.tyre,
+            inventory=entry.inventory,
+            stops=remaining,
+            policy=entry.inventory_policy,
+        )
+    except TyreDegradationError:
+        # A later remount can depend on the cancelled exchange.
+        return ()
+
+    return remaining
+
+
+def advance_vehicle_entry(
+    entry: SimulationVehicleEntry,
+    vehicle: SimulationVehicleState,
+) -> SimulationVehicleEntry:
+    """Advance a vehicle and synchronize its mounted tyre record."""
+
+    if vehicle.driver_id != entry.vehicle.driver_id:
+        raise RaceSimulationError("Vehicle progression driver mismatch.")
+
+    if vehicle.tyre.set_id != entry.vehicle.tyre.set_id:
+        raise RaceSimulationError("Vehicle progression changed mounted tyre.")
+
+    if vehicle.tyre.compound != entry.vehicle.tyre.compound:
+        raise RaceSimulationError("Vehicle progression changed tyre compound.")
+
+    if vehicle.tyre.age_laps != entry.vehicle.tyre.age_laps + 1:
+        raise RaceSimulationError("Vehicle progression tyre age mismatch.")
+
+    return replace(
+        entry,
+        vehicle=vehicle,
+        inventory=synchronize_vehicle_inventory(
+            entry.inventory,
+            vehicle.tyre,
+        ),
+    )
+
+
 def execute_vehicle_stop(
     entry: SimulationVehicleEntry,
     stop: PlannedPitStop,
@@ -206,26 +307,18 @@ def execute_vehicle_stop(
     if not entry.planned_stops or entry.planned_stops[0] != stop:
         raise RaceSimulationError("Pit stop does not match next planned stop.")
 
-    replacement = entry.inventory.set_for(stop.tyre_set_id)
-
-    if not replacement.available:
-        raise RaceSimulationError("Replacement tyre is unavailable.")
-
-    inventory = StrategyTyreInventory(
-        tuple(
-            replace(tyre, available=False) if tyre.set_id == replacement.set_id else tyre
-            for tyre in entry.inventory.sets
-        )
+    mounted, inventory = exchange_vehicle_inventory(
+        entry.inventory,
+        entry.vehicle.tyre,
+        stop.tyre_set_id,
+        entry.inventory_policy,
     )
 
     return replace(
         entry,
         vehicle=replace(
             entry.vehicle,
-            tyre=replace(
-                replacement,
-                available=False,
-            ),
+            tyre=mounted,
         ),
         inventory=inventory,
         planned_stops=entry.planned_stops[1:],
@@ -233,7 +326,7 @@ def execute_vehicle_stop(
             dict.fromkeys(
                 (
                     *entry.used_compounds,
-                    entry.inventory.set_for(stop.tyre_set_id).compound,
+                    mounted.compound,
                 )
             )
         ),
@@ -267,6 +360,7 @@ class VehicleSimulationLap:
         if self.executed_stop is None:
             if self.pit_loss_seconds != 0.0:
                 raise RaceSimulationError("Pit loss without an executed stop.")
+
         elif self.executed_stop.pit_lap != self.race_lap:
             raise RaceSimulationError("Executed stop lap mismatch.")
 
@@ -290,16 +384,9 @@ class VehicleSimulationLap:
         return {
             "race_lap": self.race_lap,
             "dynamics": self.dynamics.fingerprint(),
-            "traffic_loss_seconds": self.traffic_loss_seconds,
+            "traffic_loss_seconds": (self.traffic_loss_seconds),
             "pit_loss_seconds": self.pit_loss_seconds,
-            "executed_stop": (
-                {
-                    "pit_lap": self.executed_stop.pit_lap,
-                    "tyre_set_id": self.executed_stop.tyre_set_id,
-                }
-                if self.executed_stop is not None
-                else None
-            ),
+            "executed_stop": (None if self.executed_stop is None else self.executed_stop.payload()),
             "total_time_seconds": self.total_time_seconds,
         }
 
@@ -327,6 +414,7 @@ class VehicleSimulationTransition:
 
         for driver in self.before.race.drivers:
             previous = self.before.entry_for(driver.driver_id)
+
             current = self.after.entry_for(driver.driver_id)
 
             if driver.status != SimulationDriverStatus.RUNNING:
@@ -343,9 +431,9 @@ class VehicleSimulationTransition:
             if lap.race_lap != driver.completed_laps + 1:
                 raise RaceSimulationError("Vehicle lap boundary mismatch.")
 
-            expected = replace(
+            expected = advance_vehicle_entry(
                 previous,
-                vehicle=lap.dynamics.after,
+                lap.dynamics.after,
             )
 
             due_stop = (
@@ -426,7 +514,7 @@ class VehicleSimulationResult:
     def fingerprint(self) -> str:
         return degradation_fingerprint(
             {
-                "initial_state": self.initial_state.fingerprint(),
+                "initial_state": (self.initial_state.fingerprint()),
                 "transitions": [transition.fingerprint() for transition in self.transitions],
                 "deployment_authorized": False,
             }
@@ -470,9 +558,9 @@ class VehicleSimulationEngine:
 
             dynamics = self.vehicle_model.advance(entry.vehicle)
 
-            updated = replace(
+            updated = advance_vehicle_entry(
                 entry,
-                vehicle=dynamics.after,
+                dynamics.after,
             )
 
             stop = (
@@ -486,7 +574,7 @@ class VehicleSimulationEngine:
             if stop is not None:
                 estimate = self.pit_loss_model.predict(
                     PitLossRequest(
-                        circuit_id=state.race.configuration.circuit_id,
+                        circuit_id=(state.race.configuration.circuit_id),
                         race_lap=race_lap,
                         condition=state.race.track_condition,
                     )

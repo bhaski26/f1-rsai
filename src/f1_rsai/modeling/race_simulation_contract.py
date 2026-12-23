@@ -3,9 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from f1_rsai.modeling.pit_strategy_contract import (
-    PitTrackCondition,
-)
+from f1_rsai.modeling.pit_strategy_contract import PitTrackCondition
 from f1_rsai.modeling.tyre_degradation_contract import (
     TyreDegradationError,
     degradation_fingerprint,
@@ -42,9 +40,13 @@ class RaceSimulationConfig:
     minimum_lap_time_seconds: float = 20.0
     maximum_lap_time_seconds: float = 600.0
     random_seed: int = 42
+    allow_lapped_finishes: bool = False
 
     def __post_init__(self) -> None:
         require_identifier("circuit_id", self.circuit_id)
+
+        if type(self.allow_lapped_finishes) is not bool:
+            raise RaceSimulationError("Invalid lapped-finish configuration.")
 
         validate_integer(
             "scheduled_laps",
@@ -76,7 +78,7 @@ class RaceSimulationConfig:
         )
 
     def payload(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "version": RACE_SIMULATION_VERSION,
             "circuit_id": self.circuit_id,
             "scheduled_laps": self.scheduled_laps,
@@ -85,6 +87,11 @@ class RaceSimulationConfig:
             "maximum_lap_time_seconds": self.maximum_lap_time_seconds,
             "random_seed": self.random_seed,
         }
+
+        if self.allow_lapped_finishes:
+            payload["allow_lapped_finishes"] = True
+
+        return payload
 
     def fingerprint(self) -> str:
         return degradation_fingerprint(self.payload())
@@ -177,8 +184,37 @@ class RaceSimulationState:
 
             finished = driver.completed_laps == self.configuration.scheduled_laps
 
-            if finished != (driver.status == SimulationDriverStatus.FINISHED):
+            early_finish = (
+                self.configuration.allow_lapped_finishes
+                and driver.status == SimulationDriverStatus.FINISHED
+                and 0 < driver.completed_laps < self.configuration.scheduled_laps
+            )
+
+            if not early_finish and finished != (driver.status == SimulationDriverStatus.FINISHED):
                 raise RaceSimulationError("Driver finish status conflicts with race distance.")
+
+        short_finishers = tuple(
+            driver
+            for driver in self.drivers
+            if driver.status == SimulationDriverStatus.FINISHED
+            and driver.completed_laps < self.configuration.scheduled_laps
+        )
+
+        if short_finishers:
+            full_finishers = tuple(
+                driver
+                for driver in self.drivers
+                if driver.status == SimulationDriverStatus.FINISHED
+                and driver.completed_laps == self.configuration.scheduled_laps
+            )
+
+            if not full_finishers:
+                raise RaceSimulationError("Lapped finish requires a full-distance winner.")
+
+            winning_time = min(driver.elapsed_time_seconds for driver in full_finishers)
+
+            if any(driver.elapsed_time_seconds < winning_time for driver in short_finishers):
+                raise RaceSimulationError("Lapped finish precedes the winner.")
 
     @property
     def race_finished(self) -> bool:

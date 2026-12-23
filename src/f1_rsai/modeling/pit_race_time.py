@@ -7,19 +7,13 @@ from f1_rsai.modeling.pit_lap_pace import (
     PitLapPaceEngine,
     PitLapPaceEstimate,
 )
-from f1_rsai.modeling.pit_loss_contract import (
-    PitLossRequest,
-)
+from f1_rsai.modeling.pit_loss_contract import PitLossRequest
 from f1_rsai.modeling.pit_loss_model import (
     PitLossEstimate,
     PitLossModel,
 )
-from f1_rsai.modeling.pit_race_time_contract import (
-    PitRaceTimeError,
-)
-from f1_rsai.modeling.pit_strategy_constraints import (
-    PitStrategyConstraints,
-)
+from f1_rsai.modeling.pit_race_time_contract import PitRaceTimeError
+from f1_rsai.modeling.pit_strategy_constraints import PitStrategyConstraints
 from f1_rsai.modeling.pit_strategy_contract import (
     PitStrategyPlan,
     PitTrackCondition,
@@ -28,13 +22,35 @@ from f1_rsai.modeling.pit_strategy_feasibility import (
     PitStrategyFeasibility,
     PitStrategyFeasibilityEvaluator,
 )
-from f1_rsai.modeling.pit_strategy_stints import (
-    build_strategy_stints,
-)
+from f1_rsai.modeling.pit_strategy_stints import build_strategy_stints
 from f1_rsai.modeling.tyre_degradation_contract import (
     degradation_fingerprint,
     validate_finite_number,
 )
+
+
+def validate_synthetic_anchor_age(
+    physical_age_laps: int | None,
+) -> None:
+    """Validate explicit synthetic-anchor authorization."""
+
+    if physical_age_laps is not None and (
+        type(physical_age_laps) is not int or physical_age_laps < 0
+    ):
+        raise PitRaceTimeError("Invalid synthetic anchor physical age.")
+
+
+def anchor_age_matches(
+    anchor_age_laps: int,
+    physical_age_laps: int,
+    synthetic_age_laps: int | None,
+) -> bool:
+    """Validate observed or explicitly normalized synthetic ages."""
+
+    if synthetic_age_laps is None:
+        return anchor_age_laps == physical_age_laps
+
+    return synthetic_age_laps == physical_age_laps and anchor_age_laps == max(1, synthetic_age_laps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,8 +61,11 @@ class PitRaceTimeResult:
     feasibility: PitStrategyFeasibility
     laps: tuple[PitLapPaceEstimate, ...]
     pit_losses: tuple[PitLossEstimate, ...]
+    synthetic_anchor_physical_age_laps: int | None = None
 
     def __post_init__(self) -> None:
+        validate_synthetic_anchor_age(self.synthetic_anchor_physical_age_laps)
+
         if self.feasibility.plan != self.plan:
             raise PitRaceTimeError("Feasibility plan mismatch.")
 
@@ -59,6 +78,12 @@ class PitRaceTimeResult:
             raise PitRaceTimeError("Pit losses must be a tuple.")
 
         race = self.plan.race_state
+
+        if (
+            self.synthetic_anchor_physical_age_laps is not None
+            and self.synthetic_anchor_physical_age_laps != race.current_tyre.age_laps
+        ):
+            raise PitRaceTimeError("Forecast anchor age mismatch.")
 
         if race.track_condition is not PitTrackCondition.GREEN:
             raise PitRaceTimeError("Race-time result requires a green-flag race state.")
@@ -114,7 +139,11 @@ class PitRaceTimeResult:
                 if lap.anchor.race_lap != race.completed_laps:
                     raise PitRaceTimeError("Forecast anchor lap mismatch.")
 
-                if lap.anchor.tyre_age_laps != race.current_tyre.age_laps:
+                if not anchor_age_matches(
+                    lap.anchor.tyre_age_laps,
+                    race.current_tyre.age_laps,
+                    self.synthetic_anchor_physical_age_laps,
+                ):
                     raise PitRaceTimeError("Forecast anchor age mismatch.")
 
                 if lap.anchor_prediction.request.compound is not race.current_tyre.compound:
@@ -195,13 +224,17 @@ class PitRaceTimeResult:
         return len(self.laps)
 
     @property
+    def synthetic_anchor(self) -> bool:
+        return self.synthetic_anchor_physical_age_laps is not None
+
+    @property
     def deployment_authorized(self) -> bool:
         return False
 
     def payload(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "plan_fingerprint": self.plan.fingerprint(),
-            "feasibility_fingerprint": self.feasibility.fingerprint(),
+            "feasibility_fingerprint": (self.feasibility.fingerprint()),
             "lap_fingerprints": [lap.fingerprint() for lap in self.laps],
             "pit_loss_fingerprints": [loss.fingerprint() for loss in self.pit_losses],
             "future_laps": self.future_laps,
@@ -218,6 +251,17 @@ class PitRaceTimeResult:
             "deployment_authorized": False,
         }
 
+        if self.synthetic_anchor:
+            payload.update(
+                {
+                    "anchor_kind": "synthetic_model_reference",
+                    "synthetic_anchor_physical_age_laps": (self.synthetic_anchor_physical_age_laps),
+                    "observed_anchor": False,
+                }
+            )
+
+        return payload
+
     def fingerprint(self) -> str:
         return degradation_fingerprint(self.payload())
 
@@ -231,13 +275,17 @@ class PitRaceTimeEvaluator:
         pit_loss: PitLossModel,
         *,
         constraints: PitStrategyConstraints | None = None,
+        synthetic_anchor_physical_age_laps: int | None = None,
     ) -> None:
+        validate_synthetic_anchor_age(synthetic_anchor_physical_age_laps)
+
+        self.synthetic_anchor_physical_age_laps = synthetic_anchor_physical_age_laps
+
         if pace.anchor.circuit_id != pit_loss.circuit_profile.circuit_id:
             raise PitRaceTimeError("Pace and pit-loss circuit mismatch.")
 
         self.pace = pace
         self.pit_loss = pit_loss
-
         self.feasibility = PitStrategyFeasibilityEvaluator(constraints)
 
     def evaluate(
@@ -266,7 +314,11 @@ class PitRaceTimeEvaluator:
         if race.completed_laps != anchor.race_lap:
             raise PitRaceTimeError("Strategy anchor lap mismatch.")
 
-        if race.current_tyre.age_laps != anchor.tyre_age_laps:
+        if not anchor_age_matches(
+            anchor.tyre_age_laps,
+            race.current_tyre.age_laps,
+            self.synthetic_anchor_physical_age_laps,
+        ):
             raise PitRaceTimeError("Strategy anchor tyre age mismatch.")
 
         if race.current_tyre.compound is not self.pace.anchor_compound:
@@ -283,7 +335,7 @@ class PitRaceTimeEvaluator:
                     self.pace.predict(
                         race_lap=stint.start_lap + offset,
                         tyre=stint.tyre,
-                        tyre_age_laps=stint.tyre.age_laps + offset + 1,
+                        tyre_age_laps=(stint.tyre.age_laps + offset + 1),
                     )
                 )
 
@@ -303,4 +355,5 @@ class PitRaceTimeEvaluator:
             feasibility=feasibility,
             laps=tuple(laps),
             pit_losses=pit_losses,
+            synthetic_anchor_physical_age_laps=(self.synthetic_anchor_physical_age_laps),
         )

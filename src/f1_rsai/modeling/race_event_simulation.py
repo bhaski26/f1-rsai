@@ -21,6 +21,12 @@ from f1_rsai.modeling.race_vehicle_simulation import (
     VehicleSimulationEngine,
     VehicleSimulationState,
     VehicleSimulationTransition,
+    stops_after_pit_closure,
+)
+from f1_rsai.modeling.race_weather_tyre_performance import WeatherTyrePerformanceConfig
+from f1_rsai.modeling.race_weather_vehicle_model import (
+    AssumedWetVehicleLap,
+    WeatherCapableVehicleModel,
 )
 from f1_rsai.modeling.tyre_degradation_contract import (
     degradation_fingerprint,
@@ -36,10 +42,12 @@ class SimulationEventLapAdjustment:
     restart_loss_seconds: float
     incident_delay_seconds: float
     overtaking_loss_seconds: float
+    tyre_weather_penalty_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         for value in (
             self.weather_delay_seconds,
+            self.tyre_weather_penalty_seconds,
             self.neutralization_delay_seconds,
             self.restart_loss_seconds,
             self.incident_delay_seconds,
@@ -55,6 +63,7 @@ class SimulationEventLapAdjustment:
     def total_seconds(self) -> float:
         return (
             self.weather_delay_seconds
+            + self.tyre_weather_penalty_seconds
             + self.neutralization_delay_seconds
             + self.restart_loss_seconds
             + self.incident_delay_seconds
@@ -62,7 +71,7 @@ class SimulationEventLapAdjustment:
         )
 
     def payload(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "driver_id": self.driver_id,
             "weather_delay_seconds": self.weather_delay_seconds,
             "neutralization_delay_seconds": (self.neutralization_delay_seconds),
@@ -71,6 +80,9 @@ class SimulationEventLapAdjustment:
             "overtaking_loss_seconds": self.overtaking_loss_seconds,
             "total_seconds": self.total_seconds,
         }
+        if self.tyre_weather_penalty_seconds:
+            payload["tyre_weather_penalty_seconds"] = self.tyre_weather_penalty_seconds
+        return payload
 
 
 def prepare_event_state(
@@ -122,9 +134,7 @@ def prepare_event_state(
             entries.append(
                 replace(
                     entry,
-                    planned_stops=tuple(
-                        stop for stop in entry.planned_stops if stop.pit_lap != event.race_lap
-                    ),
+                    planned_stops=stops_after_pit_closure(state, identity, event.race_lap),
                 )
             )
 
@@ -146,6 +156,7 @@ def _calculate_uncompressed_event_adjustments(
     event: SimulationRaceEvent,
     transition: VehicleSimulationTransition,
     configuration: SimulationConditionConfig,
+    weather_configuration: WeatherTyrePerformanceConfig | None = None,
 ) -> tuple[SimulationEventLapAdjustment, ...]:
     adjustments = {}
     proposed_times = {}
@@ -153,12 +164,26 @@ def _calculate_uncompressed_event_adjustments(
     incidents = []
 
     for lap in transition.laps:
+        if (
+            isinstance(lap.dynamics, AssumedWetVehicleLap)
+            and lap.dynamics.weather_configuration != weather_configuration
+        ):
+            raise RaceSimulationError("Wet vehicle and event weather configurations differ.")
+
+        # The tyre driven on this lap is the pre-stop tyre. A pit stop changes
+        # the compound only for the following lap.
+        penalty = (
+            0.0
+            if weather_configuration is None
+            else weather_configuration.penalty_for(lap.dynamics.before.tyre.compound, event.weather)
+        )
         condition = SimulationConditionAdjustment(
             driving_time_seconds=(lap.dynamics.driving_time_seconds),
             condition=event.condition,
             weather=event.weather,
             previous_condition=before.race.track_condition,
             configuration=configuration,
+            tyre_weather_penalty_seconds=penalty,
         )
 
         incident = event.incident_for(lap.driver_id)
@@ -178,6 +203,7 @@ def _calculate_uncompressed_event_adjustments(
             restart_loss_seconds=condition.restart_loss_seconds,
             incident_delay_seconds=incident_delay,
             overtaking_loss_seconds=0.0,
+            tyre_weather_penalty_seconds=condition.tyre_weather_penalty_seconds,
         )
 
         adjustments[lap.driver_id] = adjustment
@@ -206,6 +232,7 @@ def calculate_event_adjustments(
     event: SimulationRaceEvent,
     transition: VehicleSimulationTransition,
     configuration: SimulationConditionConfig,
+    weather_configuration: WeatherTyrePerformanceConfig | None = None,
 ) -> tuple[SimulationEventLapAdjustment, ...]:
     """Calculate event delays with bounded safety-car compression."""
 
@@ -214,6 +241,7 @@ def calculate_event_adjustments(
         event,
         transition,
         configuration,
+        weather_configuration,
     )
 
     if event.condition != PitTrackCondition.SAFETY_CAR:
@@ -282,8 +310,14 @@ class EventSimulationTransition:
     base_transition: VehicleSimulationTransition | None
     adjustments: tuple[SimulationEventLapAdjustment, ...]
     after: VehicleSimulationState
+    weather_configuration: WeatherTyrePerformanceConfig | None = None
 
     def __post_init__(self) -> None:
+        if self.weather_configuration is not None and not isinstance(
+            self.weather_configuration, WeatherTyrePerformanceConfig
+        ):
+            raise RaceSimulationError("Invalid event weather configuration.")
+
         expected_prepared = prepare_event_state(
             self.before,
             self.event,
@@ -316,6 +350,7 @@ class EventSimulationTransition:
                 self.event,
                 self.base_transition,
                 self.configuration,
+                self.weather_configuration,
             )
 
             if self.adjustments != expected_adjustments:
@@ -361,19 +396,20 @@ class EventSimulationTransition:
         )
 
     def fingerprint(self) -> str:
-        return degradation_fingerprint(
-            {
-                "before": self.before.fingerprint(),
-                "event": self.event.fingerprint(),
-                "prepared": self.prepared.fingerprint(),
-                "configuration": self.configuration.fingerprint(),
-                "base_transition": (
-                    self.base_transition.fingerprint() if self.base_transition is not None else None
-                ),
-                "adjustments": [adjustment.payload() for adjustment in self.adjustments],
-                "after": self.after.fingerprint(),
-            }
-        )
+        payload: dict[str, object] = {
+            "before": self.before.fingerprint(),
+            "event": self.event.fingerprint(),
+            "prepared": self.prepared.fingerprint(),
+            "configuration": self.configuration.fingerprint(),
+            "base_transition": (
+                self.base_transition.fingerprint() if self.base_transition is not None else None
+            ),
+            "adjustments": [adjustment.payload() for adjustment in self.adjustments],
+            "after": self.after.fingerprint(),
+        }
+        if self.weather_configuration is not None:
+            payload["weather_configuration"] = self.weather_configuration.fingerprint()
+        return degradation_fingerprint(payload)
 
 
 @dataclass(frozen=True, slots=True)
@@ -432,6 +468,10 @@ class EventSimulationEngine:
         self.vehicle_engine = vehicle_engine
 
         self.configuration = configuration or SimulationConditionConfig()
+        model = vehicle_engine.vehicle_model
+        self.weather_configuration = (
+            model.weather_configuration if isinstance(model, WeatherCapableVehicleModel) else None
+        )
 
     def step(
         self,
@@ -464,6 +504,7 @@ class EventSimulationEngine:
                 event,
                 base_transition,
                 self.configuration,
+                self.weather_configuration,
             )
 
             after = apply_event_adjustments(
@@ -479,6 +520,7 @@ class EventSimulationEngine:
             base_transition=base_transition,
             adjustments=adjustments,
             after=after,
+            weather_configuration=self.weather_configuration,
         )
 
     def run(

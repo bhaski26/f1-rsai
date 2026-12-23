@@ -15,9 +15,16 @@ from f1_rsai.modeling.pit_strategy_contract import (
     PitStrategyPlan,
     PitTrackCondition,
     PlannedPitStop,
+    StrategyTyreInventory,
 )
 from f1_rsai.modeling.race_adaptive_strategy import (
     SimulationStrategyDecision,
+)
+from f1_rsai.modeling.race_fitted_pace_anchor import (
+    SyntheticFittedPaceAnchorBuilder,
+)
+from f1_rsai.modeling.race_phase5_inference_binding import (
+    Phase5RaceInferenceBinding,
 )
 from f1_rsai.modeling.race_simulation_contract import (
     RaceSimulationError,
@@ -27,13 +34,23 @@ from f1_rsai.modeling.race_simulation_events import (
     SimulationRaceEvent,
     SimulationWeather,
 )
+from f1_rsai.modeling.race_synthetic_forecast_context import (
+    SyntheticRaceForecastContext,
+)
+from f1_rsai.modeling.race_synthetic_optimizer_bridge import (
+    SyntheticFittedOptimizerBridge,
+)
 from f1_rsai.modeling.race_vehicle_dynamics import (
     SimulationVehicleConfig,
+)
+from f1_rsai.modeling.race_vehicle_inventory import (
+    off_car_inventory,
 )
 from f1_rsai.modeling.race_vehicle_simulation import (
     VehicleSimulationState,
 )
 from f1_rsai.modeling.tyre_degradation_contract import (
+    DRY_TYRE_COMPOUNDS,
     degradation_fingerprint,
     validate_finite_number,
 )
@@ -44,7 +61,7 @@ def simulated_pace_anchor(
     driver_id: str,
     configuration: SimulationVehicleConfig,
 ) -> PitPaceAnchor:
-    """Construct a model-derived pace anchor for the mounted tyre."""
+    """Construct a legacy model-derived pace anchor."""
 
     driver = state.race.driver_for(driver_id)
     vehicle = state.entry_for(driver_id).vehicle
@@ -84,7 +101,7 @@ def simulated_race_snapshot(
     state: VehicleSimulationState,
     driver_id: str,
 ) -> PitRaceSnapshot:
-    """Translate simulation inventory into Phase 6 inventory."""
+    """Translate physical simulation inventory into Phase 6 inventory."""
 
     driver = state.race.driver_for(driver_id)
     entry = state.entry_for(driver_id)
@@ -93,12 +110,15 @@ def simulated_race_snapshot(
         raise RaceSimulationError("Inactive driver cannot be optimized.")
 
     mounted = entry.vehicle.tyre
+    if mounted.compound not in DRY_TYRE_COMPOUNDS:
+        raise RaceSimulationError("Wet-mounted tyre cannot enter the fitted dry optimizer.")
 
-    used_compounds = set(entry.used_compounds)
+    physical_inventory = off_car_inventory(entry.inventory, mounted)
 
-    off_car_inventory = replace(
-        entry.inventory,
-        sets=tuple(tyre for tyre in entry.inventory.sets if tyre.set_id != mounted.set_id),
+    # Preserve the physical race and executed-stop count. Only the forecast
+    # inventory and dry compound history are projected into Phase 6.
+    inventory = StrategyTyreInventory(
+        tuple(tyre for tyre in physical_inventory.sets if tyre.compound in DRY_TYRE_COMPOUNDS)
     )
 
     race_state = PitRaceState(
@@ -109,7 +129,7 @@ def simulated_race_snapshot(
         current_tyre=mounted,
         used_compounds=tuple(
             sorted(
-                used_compounds,
+                set(entry.used_compounds) & DRY_TYRE_COMPOUNDS,
                 key=lambda compound: compound.value,
             )
         ),
@@ -119,14 +139,14 @@ def simulated_race_snapshot(
 
     return PitRaceSnapshot(
         race_state=race_state,
-        inventory=off_car_inventory,
+        inventory=inventory,
         elapsed_time_seconds=driver.elapsed_time_seconds,
         revision=state.race.revision,
     )
 
 
 class SimulationFittedStrategyAgent:
-    """Optimize future stops using the fitted Phase 6 forecast factory."""
+    """Optimize future stops using fitted forecasts and physical inventory."""
 
     def __init__(
         self,
@@ -134,6 +154,7 @@ class SimulationFittedStrategyAgent:
         vehicle_configuration: SimulationVehicleConfig,
         *,
         minimum_improvement_seconds: float = 0.5,
+        binding: Phase5RaceInferenceBinding | None = None,
     ) -> None:
         validate_finite_number(
             "minimum_improvement_seconds",
@@ -141,12 +162,16 @@ class SimulationFittedStrategyAgent:
             minimum=0.0,
         )
 
-        if factory.optimization_configuration.allow_remounting:
-            raise RaceSimulationError("Simulation does not yet support tyre remounting.")
+        if binding is not None:
+            SyntheticFittedOptimizerBridge(
+                factory,
+                binding=binding,
+            )
 
         self.factory = factory
         self.vehicle_configuration = vehicle_configuration
         self.minimum_improvement_seconds = minimum_improvement_seconds
+        self.binding = binding
 
     def __call__(
         self,
@@ -178,6 +203,18 @@ class SimulationFittedStrategyAgent:
         if event.race_lap != driver.completed_laps + 1:
             raise RaceSimulationError("Strategy event does not match the next race lap.")
 
+        optimization = self.factory.optimization_configuration
+        policy = entry.inventory_policy
+
+        if optimization.allow_remounting != policy.allow_remounting:
+            raise RaceSimulationError("Optimizer and vehicle remounting policies differ.")
+
+        if (
+            policy.allow_remounting
+            and optimization.maximum_remount_age_laps != policy.maximum_remount_age_laps
+        ):
+            raise RaceSimulationError("Optimizer and vehicle remount age limits differ.")
+
         if driver.completed_laps < 1:
             return decision(
                 None,
@@ -190,7 +227,10 @@ class SimulationFittedStrategyAgent:
                 "Fitted green-dry forecast unavailable " "for current conditions.",
             )
 
-        if entry.vehicle.tyre.age_laps == 0:
+        if entry.vehicle.tyre.compound not in DRY_TYRE_COMPOUNDS:
+            return decision(None, "Fitted dry forecast requires a mounted slick tyre.")
+
+        if entry.vehicle.tyre.age_laps == 0 and self.binding is None:
             return decision(
                 None,
                 "Fresh tyre has no supported fitted pace anchor.",
@@ -201,28 +241,14 @@ class SimulationFittedStrategyAgent:
             driver_id,
         )
 
-        anchor = simulated_pace_anchor(
-            state,
-            driver_id,
-            self.vehicle_configuration,
-        )
-
-        source_fingerprint = degradation_fingerprint(
-            {
-                "simulation_state": state.fingerprint(),
-                "vehicle_configuration": (self.vehicle_configuration.fingerprint()),
-                "anchor_source": "model_derived",
-                "observed_anchor": False,
-            }
-        )
-
-        context = PitDynamicForecastContext(
-            snapshot=snapshot,
-            anchor=anchor,
-            source_fingerprint=source_fingerprint,
-        )
-
         factory = self.factory
+        if any(compound not in DRY_TYRE_COMPOUNDS for compound in entry.used_compounds):
+            # A race that has used wet-weather tyres is exempt from the
+            # simulated minimum distinct slick-compound requirement.
+            factory = replace(
+                factory,
+                constraints=replace(factory.constraints, minimum_distinct_compounds=1),
+            )
 
         if event.pit_lane_closed:
             prohibited = tuple(
@@ -242,7 +268,78 @@ class SimulationFittedStrategyAgent:
                 ),
             )
 
-        optimizer = factory.optimizer(context)
+        if self.binding is not None:
+            builder = SyntheticFittedPaceAnchorBuilder(
+                self.binding,
+                self.vehicle_configuration,
+            )
+
+            synthetic_anchor = builder.build(
+                state,
+                driver_id,
+            )
+
+            if synthetic_anchor.state_fingerprint != state.fingerprint():
+                raise RaceSimulationError("Synthetic anchor state fingerprint mismatch.")
+
+            synthetic_context = SyntheticRaceForecastContext(
+                snapshot=snapshot,
+                synthetic_anchor=synthetic_anchor,
+            )
+
+            bridge = SyntheticFittedOptimizerBridge(
+                factory,
+                binding=self.binding,
+            )
+
+            optimizer = bridge.optimizer(synthetic_context)
+
+            context_fingerprint = bridge.context_fingerprint(synthetic_context)
+
+        else:
+            anchor = simulated_pace_anchor(
+                state,
+                driver_id,
+                self.vehicle_configuration,
+            )
+
+            source_fingerprint = degradation_fingerprint(
+                {
+                    "simulation_state": state.fingerprint(),
+                    "vehicle_configuration": (self.vehicle_configuration.fingerprint()),
+                    "anchor_source": "model_derived",
+                    "observed_anchor": False,
+                }
+            )
+
+            context = PitDynamicForecastContext(
+                snapshot=snapshot,
+                anchor=anchor,
+                source_fingerprint=source_fingerprint,
+            )
+
+            optimizer = factory.optimizer(context)
+
+            context_fingerprint = context.fingerprint()
+
+        def forecast_digest(
+            result_fingerprint: str,
+        ) -> str:
+            if self.binding is None:
+                return result_fingerprint
+
+            return degradation_fingerprint(
+                {
+                    "forecast_context_fingerprint": (context_fingerprint),
+                    "result_fingerprint": result_fingerprint,
+                    "state_fingerprint": state.fingerprint(),
+                    "event_fingerprint": event.fingerprint(),
+                    "inventory_policy": policy.payload(),
+                    "anchor_kind": "synthetic_model_reference",
+                    "observed_anchor": False,
+                    "deployment_authorized": False,
+                }
+            )
 
         result = optimizer.optimize(
             snapshot.race_state,
@@ -255,13 +352,30 @@ class SimulationFittedStrategyAgent:
             return decision(
                 None,
                 "No feasible fitted-model strategy.",
-                result.fingerprint(),
+                forecast_digest(result.fingerprint()),
+            )
+
+        if any(
+            (
+                entry.vehicle.tyre.compound
+                if stop.tyre_set_id == entry.vehicle.tyre.set_id
+                else entry.inventory.set_for(stop.tyre_set_id).compound
+            )
+            not in DRY_TYRE_COMPOUNDS
+            for stop in entry.planned_stops
+        ):
+            return decision(
+                best.plan.stops,
+                "Replaced incompatible wet-tyre schedule with fitted dry strategy.",
+                forecast_digest(best.fingerprint()),
             )
 
         incumbent = PitStrategyPlan(
             race_state=snapshot.race_state,
             inventory=snapshot.inventory,
             stops=entry.planned_stops,
+            allow_remounting=policy.allow_remounting,
+            maximum_remount_age_laps=(policy.maximum_remount_age_laps),
         )
 
         incumbent_outcome = optimizer.evaluate_candidate(incumbent)
@@ -277,11 +391,11 @@ class SimulationFittedStrategyAgent:
                 return decision(
                     entry.planned_stops,
                     "Incumbent retained within improvement threshold.",
-                    incumbent_result.fingerprint(),
+                    forecast_digest(incumbent_result.fingerprint()),
                 )
 
         return decision(
             best.plan.stops,
             "Selected fitted-model minimum-time strategy.",
-            best.fingerprint(),
+            forecast_digest(best.fingerprint()),
         )
