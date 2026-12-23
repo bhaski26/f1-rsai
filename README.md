@@ -16,7 +16,7 @@ uncertain outcomes and robust strategy selection.
 
 ## Current Development Status
 
-**Current phase: Phase 9 - Explainable Strategy Recommendations (next)**
+**Current phase: Phase 10 - Interactive Strategy Dashboard (next)**
 
 The baseline historical data, predictive modeling, tyre degradation and
 strategy optimization layers are implemented. Phase 7 integrates them into
@@ -96,7 +96,7 @@ Strategy Generation and Optimization
 Probabilistic Strategy Evaluation
           |
           v
-Explainable Decision Support (planned)
+Explainable Decision Support
 ```
 
 ## Development Roadmap
@@ -112,7 +112,7 @@ Explainable Decision Support (planned)
 | 6 | Pit-stop and strategy optimization | Baseline implemented |
 | 7 | Race simulation and probabilistic evaluation | Complete |
 | 8 | Real-time telemetry and strategy intelligence | Complete |
-| 9 | Explainable strategy recommendations | Planned |
+| 9 | Explainable strategy recommendations | Complete |
 | 10 | Interactive strategy dashboard | Planned |
 | 11 | Production engineering and deployment | Planned |
 
@@ -265,4 +265,15 @@ Phase 8 research implementation is complete.
 - Ruff, Black, Mypy, dependency and Git integrity checks: passed.
 - Engineering documentation: [Phase 8](docs/PHASE_8_TELEMETRY_AND_STRATEGY.md).
 - Production deployment authorization: false.
-- Next milestone: Phase 9 - Explainable Strategy Recommendations.
+- Phase 9 has subsequently passed its acceptance gate.
+
+## Phase 9 Acceptance
+
+Phase 9 research implementation is complete.
+
+- Full regression: 8,101 passed, 10 skipped, 42 subtests passed in 489.69 seconds.
+- Failures: zero.
+- Ruff, Black, Mypy, dependency and Git integrity checks: passed.
+- Engineering documentation: [Phase 9](docs/PHASE_9_EXPLAINABLE_STRATEGY.md).
+- Production deployment authorization: false.
+- Next milestone: Phase 10 - Interactive Strategy Dashboard.
