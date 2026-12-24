@@ -193,7 +193,7 @@ export function ModelIntegrityPage() {
             </div>
             <div className="kv-row">
               <span className="kv-key">Server Mode</span>
-              <span className="kv-val">Loopback-only · Read-only · Same-origin</span>
+              <span className="kv-val">Read-only · Same-origin API</span>
             </div>
           </div>
         </Panel>

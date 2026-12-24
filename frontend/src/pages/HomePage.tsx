@@ -142,7 +142,7 @@ export function HomePage() {
         >
           {historicalCatalog && historicalCatalog.sessions.length > 0 ? (
             <div className="stack" style={{ gap: 14 }}>
-              {historicalCatalog.sessions.map((s) => (
+              {historicalCatalog.sessions.slice(0, 6).map((s) => (
                 <div
                   key={s.digest}
                   className="metric-tile"
@@ -166,7 +166,12 @@ export function HomePage() {
                   <button
                     type="button"
                     className="tab-pill active"
-                    onClick={() => navigate("/historical")}
+                    onClick={() =>
+                      navigate(
+                        "/historical?race=" +
+                        encodeURIComponent(s.digest),
+                      )
+                    }
                   >
                     Analyze Race <ArrowRight size={13} />
                   </button>
@@ -189,7 +194,7 @@ export function HomePage() {
           subtitle={
             catalog
               ? `${catalog.session.race.season} R${String(catalog.session.race.round_number).padStart(2, "0")} · ${fmtPretty(catalog.circuit_id)}`
-              : "Connecting to local Python backend"
+              : "Connecting to research API"
           }
           actions={<StatusPill variant="amber">Synthetic</StatusPill>}
         >
@@ -224,7 +229,7 @@ export function HomePage() {
               </div>
             </div>
           ) : (
-            <p className="text-muted">Connecting to local F1-RSAI backend...</p>
+            <p className="text-muted">Connecting to F1-RSAI research API...</p>
           )}
         </Panel>
       </div>

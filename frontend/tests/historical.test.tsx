@@ -478,3 +478,98 @@ describe("Historical Formula 1 Race Explorer", () => {
     expect(await screen.findByText(/legacy_v1\.json/i)).toBeInTheDocument();
   });
 });
+
+it("does not request unsupported research from Jolpica race records", async () => {
+  const catalog: HistoricalCatalog =
+    structuredClone(MOCK_HIST_CATALOG);
+
+  catalog.canonical_schema_version = 0;
+  catalog.canonical_dir = "jolpica";
+  const referenceRace = catalog.sessions[0];
+  if (!referenceRace) {
+    throw new Error("Historical test fixture is empty");
+  }
+  referenceRace.source = "jolpica";
+
+  referenceRace.capabilities.historical_replay = false;
+  referenceRace.capabilities.counterfactual_research = false;
+
+  const session: HistoricalSessionData =
+    structuredClone(MOCK_HIST_SESSION);
+
+  session.metadata.source = "jolpica";
+  session.metadata.scheduled_laps = null;
+  session.tyre_stints = [];
+  session.weather = [];
+  session.race_control = [];
+
+  const requests = vi.spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const url = typeof input === "string"
+        ? input
+        : input.toString();
+
+      if (url.startsWith("/api/historical/catalog")) {
+        return new Response(
+          JSON.stringify(catalog),
+          { status: 200 },
+        );
+      }
+
+      if (url.startsWith("/api/historical/session")) {
+        return new Response(
+          JSON.stringify(session),
+          { status: 200 },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ error: "Unsupported" }),
+        { status: 503 },
+      );
+    });
+
+  const user = userEvent.setup();
+
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  });
+
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <HistoricalExplorerPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(
+    (await screen.findAllByText(/Max Verstappen/i)).length,
+  ).toBeGreaterThan(0);
+
+  await user.click(
+    screen.getByRole("tab", { name: /Replay & Events/i }),
+  );
+
+  expect(
+    await screen.findByText(/Causal replay unavailable/i),
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("tab", { name: /Counterfactuals/i }),
+  );
+
+  expect(
+    await screen.findByText(/Historical counterfactual unavailable/i),
+  ).toBeInTheDocument();
+
+  expect(
+    requests.mock.calls.some(
+      ([input]) =>
+        String(input).includes("/api/historical/replay") ||
+        String(input).includes("/api/historical/counterfactual"),
+    ),
+  ).toBe(false);
+});

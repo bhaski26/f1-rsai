@@ -577,9 +577,9 @@ export function SettingsPage() {
           {section === "data" && (
             <Panel title="Local Storage & Privacy">
               <p className="text-muted" style={{ marginBottom: 14 }}>
-                F1-RSAI Studio operates strictly on loopback (127.0.0.1) with zero external
-                telemetry, zero cloud sync, and zero account tracking. Only UI preferences and
-                workspace bookmarks are stored in browser localStorage.
+                F1-RSAI Studio retrieves research evidence through a read-only API.
+                UI preferences and workspace bookmarks are stored
+                locally in your browser.
               </p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button
@@ -617,7 +617,7 @@ export function SettingsPage() {
               <div className="kv-list">
                 <div className="kv-row">
                   <span className="kv-key">Application</span>
-                  <span className="kv-val">F1-RSAI Studio v1.0.0 (Phase 10.4)</span>
+                  <span className="kv-val">F1-RSAI Studio</span>
                 </div>
                 <div className="kv-row">
                   <span className="kv-key">Repository</span>

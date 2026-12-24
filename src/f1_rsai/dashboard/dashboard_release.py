@@ -58,18 +58,14 @@ def export_release(output: Path) -> None:
     if not view.records:
         raise ValueError("Synthetic telemetry journal is empty.")
 
-    if any(
-        record.source_mode != TelemetrySourceMode.SYNTHETIC
-        for record in view.records
-    ):
+    if any(record.source_mode != TelemetrySourceMode.SYNTHETIC for record in view.records):
         raise ValueError("Only synthetic telemetry may be published.")
 
     dataset = build_dashboard_dataset(
         view,
         histories,
         expected_history_fingerprints={
-            history.driver_id: history.fingerprint()
-            for history in histories
+            history.driver_id: history.fingerprint() for history in histories
         },
         expected_view_fingerprint=view.fingerprint(),
     )
@@ -118,9 +114,7 @@ def export_release(output: Path) -> None:
             projected["decision_age_ms"] = boundary - cutoff
 
             if projected != checked_payload(boundary_frame):
-                raise ValueError(
-                    "Hosted decision selection differs from the research engine."
-                )
+                raise ValueError("Hosted decision selection differs from the research engine.")
 
             base = dict(payload)
             base.pop("requested_cutoff_ms")

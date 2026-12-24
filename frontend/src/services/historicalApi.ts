@@ -57,7 +57,6 @@ export function useHistoricalReplayFrame(digest: string | null, lap: number | nu
       ),
     enabled: Boolean(digest && lap !== null && lap >= 1),
     staleTime: 10 * 60_000,
-    placeholderData: (prev) => prev,
     retry: 1,
   });
 }

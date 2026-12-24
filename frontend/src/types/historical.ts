@@ -49,6 +49,7 @@ export interface RejectedArtifact {
 }
 
 export interface HistoricalCatalog {
+  availability?: string;
   schema_version: "1.0.0";
   deployment_authorized: false;
   source_mode: "historical_replay";
@@ -61,7 +62,9 @@ export interface HistoricalCatalog {
 
 export interface HistoricalDriver {
   driver_id: string;
-  driver_number: number;
+  driver_number: number | null;
+  source_car_number?: string | null;
+  source_driver_reference?: string;
   abbreviation: string | null;
   first_name: string | null;
   last_name: string | null;
@@ -71,6 +74,9 @@ export interface HistoricalDriver {
 
 export interface HistoricalResult {
   driver_id: string;
+  source_recorded_time?: string | null;
+  source_status_code?: string | null;
+  source_is_classified?: boolean | null;
   driver_number: number | null;
   finishing_position: number | null;
   classified_position: string | null;
@@ -118,8 +124,9 @@ export interface HistoricalTyreStint {
 
 export interface HistoricalPitStop {
   driver_id: string;
-  stop_number: number;
-  pit_in_lap: number;
+  source_id?: string;
+  stop_number: number | null;
+  pit_in_lap: number | null;
   pit_out_lap: number | null;
   pit_in_seconds: number | null;
   pit_out_seconds: number | null;
@@ -150,6 +157,15 @@ export interface HistoricalRaceControlEvent {
 }
 
 export interface HistoricalSessionData {
+  unnumbered_laps?: Array<{
+    driver_id: string;
+    source_id: string;
+    lap_number: null;
+    lap_time_seconds: number | null;
+    position: number | null;
+    is_deleted: boolean | null;
+    is_entry_fastest_lap: boolean | null;
+  }>;
   schema_version: "1.0.0";
   deployment_authorized: false;
   source_mode: "historical_replay";
@@ -165,7 +181,7 @@ export interface HistoricalSessionData {
     circuit_id: string | null;
     country: string | null;
     scheduled_at: string | null;
-    scheduled_laps: number;
+    scheduled_laps: number | null;
     source: string;
     provider_version: string | null;
     snapshot_manifest_sha256: string | null;

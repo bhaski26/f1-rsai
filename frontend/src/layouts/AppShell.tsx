@@ -383,7 +383,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
 
             <StatusPill variant={isHistoricalRoute ? "cyan" : "amber"}>
-              DATA: {isHistoricalRoute ? "HISTORICAL F1" : sources ?? "PENDING"}
+              {isHistoricalRoute ? "MODE: HISTORICAL EXPLORER" : "DATA: " + (sources ?? "PENDING")}
             </StatusPill>
           </div>
         </header>
