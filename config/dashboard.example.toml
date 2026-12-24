@@ -1,0 +1,28 @@
+# F1-RSAI Studio runtime configuration
+#
+# Precedence:
+# CLI > environment variables > TOML > defaults
+#
+# Relative paths resolve from this configuration file.
+#
+# Validate without launching:
+# python -m f1_rsai.dashboard.dashboard_server --config config/dashboard.example.toml --check-config
+#
+# Start:
+# python -m f1_rsai.dashboard.dashboard_server --config config/dashboard.example.toml --demo
+
+[dashboard]
+
+port = 8765
+
+profile = "studio"
+
+legacy_ui = false
+
+# Optional existing directories:
+#
+# static_dir = "../frontend/dist"
+# historical_dir = "../data/processed/fastf1/canonical"
+#
+# Only explicitly supported settings are accepted.
+# Network binding and deployment authorization are not configurable.

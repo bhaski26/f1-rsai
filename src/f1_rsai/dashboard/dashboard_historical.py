@@ -3,22 +3,23 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import replace
-from functools import lru_cache
 from pathlib import Path
 from statistics import median
 from threading import Lock
 from typing import Any
 
+from f1_rsai.dashboard.dashboard_archive import (
+    DEFAULT_MAX_RESIDENT_DATASETS,
+    DEFAULT_MAX_RESIDENT_ENCODED_BYTES,
+    ArchiveStatistics,
+    HistoricalArchiveIndex,
+)
+from f1_rsai.dashboard.dashboard_cache import CacheStatistics, SingleFlightCache
 from f1_rsai.dashboard.dashboard_contract import DashboardError
 from f1_rsai.data.canonical_race import TyreCompound
 from f1_rsai.data.canonical_race_dataset import CanonicalRaceDataset
-from f1_rsai.data.canonical_race_store import (
-    CANONICAL_SCHEMA_VERSION,
-    CanonicalRaceStore,
-    CanonicalRaceStoreError,
-    encode_canonical_race,
-)
 from f1_rsai.data.telemetry_contract import (
     TelemetryEnvelope,
     TelemetryRaceControl,
@@ -117,136 +118,131 @@ def default_canonical_dir() -> Path:
 class HistoricalRaceLibrary:
     """Validated read-only discovery and query service for canonical historical races."""
 
-    def __init__(self, canonical_dir: Path | None = None) -> None:
-        self.canonical_dir = (canonical_dir or default_canonical_dir()).resolve()
-        self._datasets: dict[str, CanonicalRaceDataset] = {}
-        self._file_sizes: dict[str, int] = {}
-        self._replays: dict[str, HistoricalTelemetryReplay] = {}
-        self._rejected_artifacts: list[dict[str, Any]] = []
-        self._loaded = False
-        self._load_lock = Lock()
+    def __init__(
+        self,
+        canonical_dir: Path | None = None,
+        *,
+        max_resident_datasets: int = (DEFAULT_MAX_RESIDENT_DATASETS),
+        max_resident_encoded_bytes: int = (DEFAULT_MAX_RESIDENT_ENCODED_BYTES),
+    ) -> None:
+        self._library_lock = Lock()
+
+        self._archive = HistoricalArchiveIndex(
+            canonical_dir or default_canonical_dir(),
+            max_resident_datasets=(max_resident_datasets),
+            max_resident_encoded_bytes=(max_resident_encoded_bytes),
+        )
+
+        self.canonical_dir = self._archive.directory
+
+        self._replays = SingleFlightCache[
+            str,
+            HistoricalTelemetryReplay,
+        ](
+            max_entries=4,
+            max_in_flight=2,
+        )
+
+        self._frames = SingleFlightCache[
+            tuple[str, int],
+            dict[str, Any],
+        ](
+            max_entries=64,
+            max_in_flight=4,
+        )
+
+        self._counterfactuals = SingleFlightCache[
+            tuple[str, str, int],
+            dict[str, Any],
+        ](
+            max_entries=32,
+            max_in_flight=2,
+        )
+
+    def _invalidate_caches_locked(
+        self,
+        digests: set[str],
+    ) -> None:
+        """Discard research results for invalidated archive identities."""
+
+        if not digests:
+            return
+
+        self._replays.discard_where(lambda digest: digest in digests)
+
+        self._frames.discard_where(lambda key: key[0] in digests)
+
+        self._counterfactuals.discard_where(lambda key: key[0] in digests)
 
     def _ensure_loaded(self) -> None:
-        with self._load_lock:
-            if self._loaded:
-                return
+        """Refresh metadata while holding the library lock."""
 
-            if not self.canonical_dir.is_dir():
-                self._loaded = True
-                return
+        invalidated = self._archive.refresh()
 
-            store = CanonicalRaceStore(self.canonical_dir)
+        self._invalidate_caches_locked(invalidated)
 
-            for path in sorted(self.canonical_dir.glob("*.json")):
-                digest = path.stem
+    def _require_dataset(
+        self,
+        digest: str,
+    ) -> CanonicalRaceDataset:
+        """Validate and hydrate only the requested dataset."""
 
-                try:
-                    dataset = store.load(digest)
-                    size = len(encode_canonical_race(dataset))
+        with self._library_lock:
+            dataset, invalidated = self._archive.lookup(digest)
 
-                    self._datasets[digest] = dataset
-                    self._file_sizes[digest] = size
+            if invalidated:
+                self._invalidate_caches_locked({digest})
 
-                except (CanonicalRaceStoreError, OSError) as exc:
-                    self._rejected_artifacts.append(
-                        {
-                            "file": path.name,
-                            "digest": digest,
-                            "reason": str(exc),
-                            "expected_schema_version": CANONICAL_SCHEMA_VERSION,
-                        }
-                    )
+            if dataset is None:
+                raise DashboardError("Unknown or unvalidated " "historical race digest.")
 
-            self._loaded = True
+            return dataset
 
-    def _require_dataset(self, digest: str) -> CanonicalRaceDataset:
-        self._ensure_loaded()
-        dataset = self._datasets.get(digest)
-        if dataset is None:
-            raise DashboardError("Unknown or unvalidated historical race digest.")
-        return dataset
+    def _replay_for(
+        self,
+        digest: str,
+        dataset: CanonicalRaceDataset | None = None,
+    ) -> HistoricalTelemetryReplay:
+        """Reuse content-addressed replay evidence."""
 
-    def _replay_for(self, digest: str) -> HistoricalTelemetryReplay:
-        cached = self._replays.get(digest)
-        if cached is not None:
-            return cached
-        dataset = self._require_dataset(digest)
-        replay = build_canonical_replay(dataset, DEFAULT_REPLAY_POLICY)
-        self._replays[digest] = replay
+        selected = dataset if dataset is not None else self._require_dataset(digest)
+
+        replay = self._replays.get_or_compute(
+            digest,
+            lambda: build_canonical_replay(
+                selected,
+                DEFAULT_REPLAY_POLICY,
+            ),
+        )
+
+        with self._library_lock:
+            if not self._archive.is_valid(digest):
+                self._replays.discard_where(lambda key: key == digest)
+
         return replay
 
-    def catalog_payload(self) -> dict[str, Any]:
+    def catalog_payload(
+        self,
+    ) -> dict[str, Any]:
+        """Return a refreshed metadata-only historical catalog."""
+
+        with self._library_lock:
+            return self._catalog_payload_locked()
+
+    def _catalog_payload_locked(
+        self,
+    ) -> dict[str, Any]:
         self._ensure_loaded()
-        sessions: list[dict[str, Any]] = []
 
-        for digest, ds in sorted(
-            self._datasets.items(),
-            key=lambda item: (
-                item[1].session.race.season,
-                item[1].session.race.round_number,
-                item[1].session.session_type.value,
-                item[0],
-            ),
-            reverse=True,
-        ):
-            meta = ds.metadata
-            scheduled_laps = meta.scheduled_laps or ds.maximum_lap_number or None
-            sessions.append(
-                {
-                    "digest": digest,
-                    "session_key": ds.session.session_key,
-                    "season": ds.session.race.season,
-                    "round_number": ds.session.race.round_number,
-                    "session_type": ds.session.session_type.value,
-                    "event_name": meta.event_name,
-                    "session_name": meta.session_name,
-                    "circuit_name": meta.circuit_name,
-                    "circuit_id": meta.circuit_id,
-                    "country": meta.country,
-                    "scheduled_at": (
-                        None if meta.scheduled_at is None else meta.scheduled_at.isoformat()
-                    ),
-                    "scheduled_laps": scheduled_laps,
-                    "source": meta.provenance.source,
-                    "provider_version": meta.provenance.provider_version,
-                    "snapshot_manifest_sha256": meta.provenance.snapshot_manifest_sha256,
-                    "cache_status": "validated_canonical_v3",
-                    "file_bytes": self._file_sizes.get(digest, 0),
-                    "counts": {
-                        "drivers": len(ds.drivers),
-                        "laps": len(ds.laps),
-                        "tyre_stints": len(ds.tyre_stints),
-                        "pit_stops": len(ds.pit_stops),
-                        "weather": len(ds.weather),
-                        "race_control": len(ds.race_control_events),
-                        "results": len(ds.results),
-                    },
-                    "capabilities": {
-                        "lap_timing": len(ds.laps) > 0,
-                        "sector_timing": any(lap.sector_1_seconds is not None for lap in ds.laps),
-                        "tyre_stints": len(ds.tyre_stints) > 0,
-                        "pit_stops": len(ds.pit_stops) > 0,
-                        "weather": len(ds.weather) > 0,
-                        "race_control": len(ds.race_control_events) > 0,
-                        "car_telemetry": False,
-                        "circuit_geometry": False,
-                        "historical_replay": len(ds.laps) > 0,
-                        "counterfactual_research": len(ds.laps) > 0 and len(ds.drivers) >= 2,
-                    },
-                }
-            )
+        return self._archive.catalog_payload()
 
-        seasons = sorted({item["season"] for item in sessions}, reverse=True)
-        return {
-            "schema_version": "1.0.0",
-            "deployment_authorized": False,
-            "source_mode": "historical_replay",
-            "canonical_schema_version": CANONICAL_SCHEMA_VERSION,
-            "canonical_dir": str(self.canonical_dir.name),
-            "seasons": seasons,
-            "sessions": sessions,
-            "rejected_artifacts": self._rejected_artifacts,
-        }
+    def archive_statistics(
+        self,
+    ) -> ArchiveStatistics:
+        """Return archive indexing and residency statistics."""
+
+        with self._library_lock:
+            return self._archive.statistics()
 
     def session_payload(self, digest: str) -> dict[str, Any]:
         ds = self._require_dataset(digest)
@@ -394,14 +390,55 @@ class HistoricalRaceLibrary:
             ],
         }
 
-    def replay_frame_payload(self, digest: str, lap: int) -> dict[str, Any]:
+    def replay_frame_payload(
+        self,
+        digest: str,
+        lap: int,
+    ) -> dict[str, Any]:
+        """Return an isolated cached causal replay frame."""
+
+        dataset = self._require_dataset(digest)
+
+        max_lap = dataset.maximum_lap_number
+
+        if type(lap) is not int or not 1 <= lap <= max_lap:
+            raise DashboardError(f"Historical replay lap must be between " f"1 and {max_lap}.")
+
+        key = (digest, lap)
+
+        payload = self._frames.get_or_compute(
+            key,
+            lambda: self._compute_replay_frame(
+                digest,
+                lap,
+            ),
+        )
+
+        with self._library_lock:
+            if not self._archive.is_valid(digest):
+                self._frames.discard_where(lambda candidate: candidate == key)
+
+        return deepcopy(payload)
+
+    def cache_statistics(
+        self,
+    ) -> dict[str, CacheStatistics]:
+        """Provide process-local historical performance statistics."""
+
+        return {
+            "replays": self._replays.statistics(),
+            "frames": self._frames.statistics(),
+            "counterfactuals": (self._counterfactuals.statistics()),
+        }
+
+    def _compute_replay_frame(self, digest: str, lap: int) -> dict[str, Any]:
         """Causal availability-aware historical replay snapshot at end of `lap`."""
         ds = self._require_dataset(digest)
         max_lap = ds.maximum_lap_number
         if type(lap) is not int or not 1 <= lap <= max_lap:
             raise DashboardError(f"Historical replay lap must be between 1 and {max_lap}.")
 
-        replay = self._replay_for(digest)
+        replay = self._replay_for(digest, ds)
         # Compute cutoff strictly from the leader's lap completion + hypothetical delay
         lap_end_times = [
             item.lap_end_seconds
@@ -526,10 +563,50 @@ class HistoricalRaceLibrary:
         Strictly excludes future laps and final results from simulation inputs;
         presents actual historical result separately for honest post-hoc comparison.
         """
+        self._require_dataset(digest)
         return self._cached_counterfactual(digest, driver_id, lap)
 
-    @lru_cache(maxsize=32)  # noqa: B019
     def _cached_counterfactual(
+        self,
+        digest: str,
+        driver_id: str,
+        lap: int,
+    ) -> dict[str, Any]:
+        """Share identical research computations without mutable aliases."""
+
+        self._require_dataset(digest)
+
+        # Boolean and integer values must never share a cache key.
+        # Preserve existing evaluation behavior for invalid lap types.
+        if type(lap) is not int:
+            return self._compute_counterfactual(
+                digest,
+                driver_id,
+                lap,
+            )
+
+        key = (
+            digest,
+            driver_id,
+            lap,
+        )
+
+        payload = self._counterfactuals.get_or_compute(
+            key,
+            lambda: self._compute_counterfactual(
+                digest,
+                driver_id,
+                lap,
+            ),
+        )
+
+        with self._library_lock:
+            if not self._archive.is_valid(digest):
+                self._counterfactuals.discard_where(lambda candidate: candidate == key)
+
+        return deepcopy(payload)
+
+    def _compute_counterfactual(
         self,
         digest: str,
         driver_id: str,

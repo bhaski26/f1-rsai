@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest import TestCase
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 from f1_rsai.dashboard.dashboard_contract import (
@@ -389,3 +390,109 @@ class DashboardServerTests(TestCase):
                 finally:
                     spa_server.shutdown()
                     thread.join(timeout=5)
+
+    def test_operational_health_and_access_controls(self):
+        status, headers, body = self.request("/api/health")
+
+        self.assertEqual(status, 200)
+
+        self.assertEqual(
+            headers["Cache-Control"],
+            "no-store",
+        )
+
+        payload = json.loads(body)
+
+        self.assertEqual(
+            payload["status"],
+            "ok",
+        )
+
+        self.assertTrue(payload["read_only"])
+
+        self.assertFalse(payload["deployment_authorized"])
+
+        self.assertFalse(payload["historical_readiness_checked"])
+
+        self.assertIn(
+            "request_counts",
+            payload,
+        )
+
+        self.assertEqual(
+            self.request(
+                "/api/health",
+                headers={"Host": "untrusted.example"},
+            )[0],
+            403,
+        )
+
+        self.assertEqual(
+            self.request("/api/health?unexpected=1")[0],
+            400,
+        )
+
+        self.assertEqual(
+            self.request(
+                "/api/health",
+                method="POST",
+            )[0],
+            405,
+        )
+
+    def test_request_correlation_identifiers_are_unique(self):
+        first = self.request("/api/catalog")
+
+        second = self.request("/api/health")
+
+        first_id = first[1]["X-Request-ID"]
+
+        second_id = second[1]["X-Request-ID"]
+
+        self.assertRegex(
+            first_id,
+            r"^[0-9a-f]{32}$",
+        )
+
+        self.assertRegex(
+            second_id,
+            r"^[0-9a-f]{32}$",
+        )
+
+        self.assertNotEqual(
+            first_id,
+            second_id,
+        )
+
+    def test_unexpected_backend_failure_is_sanitized_and_recovers(self):
+        with patch.object(
+            self.server.historical_library,
+            "session_payload",
+            side_effect=ValueError("Private backend implementation details"),
+        ):
+            status, headers, body = self.request("/api/historical/session?digest=private-reference")
+
+        self.assertEqual(
+            status,
+            500,
+        )
+
+        self.assertIn(
+            "X-Request-ID",
+            headers,
+        )
+
+        self.assertEqual(
+            json.loads(body),
+            {"error": "Internal dashboard error."},
+        )
+
+        self.assertNotIn(
+            b"Private backend",
+            body,
+        )
+
+        self.assertEqual(
+            self.request("/api/catalog")[0],
+            200,
+        )

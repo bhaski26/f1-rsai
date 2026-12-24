@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import cast
+from time import monotonic, monotonic_ns
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
+from f1_rsai.dashboard.dashboard_cache import DashboardWorkBusyError
+from f1_rsai.dashboard.dashboard_config import (
+    DashboardConfigurationError,
+    DashboardRuntimeConfig,
+    load_dashboard_config,
+)
 from f1_rsai.dashboard.dashboard_contract import (
     DashboardDataset,
     DashboardError,
@@ -20,9 +30,21 @@ from f1_rsai.dashboard.dashboard_data import (
     build_dashboard_frame,
     encode_dashboard_payload,
 )
+from f1_rsai.dashboard.dashboard_diagnostics import (
+    DashboardDiagnostics,
+    dashboard_logging,
+    log_lifecycle,
+)
 from f1_rsai.dashboard.dashboard_historical import (
     HistoricalRaceLibrary,
     encode_historical_json,
+)
+from f1_rsai.dashboard.dashboard_security import (
+    MAX_HTTP_RESPONSE_BYTES,
+    ConnectionGate,
+    local_request_allowed,
+    read_static_asset,
+    validate_static_directory,
 )
 from f1_rsai.dashboard.dashboard_web import (
     CSS,
@@ -82,20 +104,31 @@ STATIC_MIME_TYPES: Mapping[str, str] = {
 }
 
 
-def _default_frontend_dist() -> Path | None:
-    candidate = Path(__file__).resolve().parents[3] / "frontend" / "dist"
-    if (candidate / "index.html").is_file():
-        return candidate
-    return None
+def _validated_static_dir(
+    static_dir: Path | None,
+) -> Path | None:
+    return validate_static_directory(static_dir)
 
 
-def _validated_static_dir(static_dir: Path | None) -> Path | None:
-    if static_dir is None:
-        return None
-    resolved = static_dir.resolve()
-    if not resolved.is_dir() or not (resolved / "index.html").is_file():
-        raise DashboardError("Static frontend directory must contain index.html.")
-    return resolved
+def _parse_query(
+    query: str,
+    *,
+    max_num_fields: int,
+) -> dict[str, list[str]]:
+    """Translate malformed query strings into explicit client errors."""
+
+    try:
+        return parse_qs(
+            query,
+            strict_parsing=True,
+            keep_blank_values=True,
+            max_num_fields=max_num_fields,
+            encoding="utf-8",
+            errors="strict",
+        )
+
+    except ValueError as exc:
+        raise DashboardError("Invalid query parameters.") from exc
 
 
 class DashboardHTTPServer(ThreadingHTTPServer):
@@ -109,9 +142,12 @@ class DashboardHTTPServer(ThreadingHTTPServer):
         static_dir: Path | None = None,
         historical_dir: Path | None = None,
     ) -> None:
+        self._connection_gate = ConnectionGate()
+        self._operations_started = monotonic()
         if type(port) is not int or not 0 <= port <= 65535:
             raise DashboardError("Invalid local server port.")
 
+        self.diagnostics = DashboardDiagnostics()
         self.dataset = dataset
         self.static_dir = _validated_static_dir(static_dir)
         self.historical_library = HistoricalRaceLibrary(historical_dir)
@@ -123,14 +159,173 @@ class DashboardHTTPServer(ThreadingHTTPServer):
             DashboardRequestHandler,
         )
 
+    def handle_error(
+        self,
+        request: object,
+        client_address: object,
+    ) -> None:
+        """Record transport failures without printing private tracebacks."""
+
+        self.diagnostics.record_transport_failure()
+
     @property
     def url(self) -> str:
         return f"http://{HOST}:{self.server_port}"
+
+    def process_request(
+        self,
+        request: Any,
+        client_address: Any,
+    ) -> None:
+        """Bound concurrent connection workers."""
+
+        if not self._connection_gate.try_acquire():
+            self.shutdown_request(request)
+            return
+
+        try:
+            super().process_request(
+                request,
+                client_address,
+            )
+
+        except BaseException:
+            self._connection_gate.release()
+            raise
+
+    def process_request_thread(
+        self,
+        request: Any,
+        client_address: Any,
+    ) -> None:
+        """Release connection capacity on every worker exit."""
+
+        try:
+            super().process_request_thread(
+                request,
+                client_address,
+            )
+
+        finally:
+            self._connection_gate.release()
+
+    def operational_metrics(
+        self,
+    ) -> dict[str, Any]:
+        """Return sanitized, process-local operational statistics."""
+
+        return {
+            "schema_version": "1.0.0",
+            "deployment_authorized": False,
+            "read_only": True,
+            "host": HOST,
+            "uptime_seconds": round(
+                monotonic() - self._operations_started,
+                3,
+            ),
+            "connections": asdict(self._connection_gate.statistics()),
+            "archive": asdict(self.historical_library.archive_statistics()),
+            "caches": {
+                name: asdict(statistics)
+                for name, statistics in self.historical_library.cache_statistics().items()
+            },
+        }
 
 
 class DashboardRequestHandler(BaseHTTPRequestHandler):
     server_version = "F1-RSAI"
     sys_version = ""
+
+    def handle_one_request(self) -> None:
+        """Contain failures and record sanitized per-request diagnostics."""
+
+        started_ns = monotonic_ns()
+
+        self._request_id = uuid4().hex
+
+        self._request_status: int | None = None
+
+        self._request_disconnected = False
+
+        self.path = ""
+
+        self.command = ""
+
+        failed = False
+
+        try:
+            super().handle_one_request()
+
+        except (ConnectionError, TimeoutError):
+            self._request_disconnected = True
+
+            self.close_connection = True
+
+        except Exception:  # noqa: BLE001
+            # This is the HTTP service exception boundary.
+            # Never expose exception text, request data or traceback details.
+            failed = True
+
+            self.close_connection = True
+
+            if self._request_status is None and self.command:
+                try:
+                    self._error(
+                        500,
+                        "Internal dashboard error.",
+                    )
+
+                except Exception:  # noqa: BLE001
+                    self._request_disconnected = True
+
+        finally:
+            if self._request_status is not None or failed or self._request_disconnected:
+                server = cast(
+                    DashboardHTTPServer,
+                    self.server,
+                )
+
+                server.diagnostics.record_request(
+                    request_id=self._request_id,
+                    method=self.command or "",
+                    target=self.path,
+                    status=self._request_status,
+                    duration_ms=max(
+                        0,
+                        (monotonic_ns() - started_ns) // 1_000_000,
+                    ),
+                    failed=failed,
+                    disconnected=self._request_disconnected,
+                )
+
+    def send_response(
+        self,
+        code: int,
+        message: str | None = None,
+    ) -> None:
+        """Attach a server-generated correlation identifier."""
+
+        self._request_status = int(code)
+
+        super().send_response(
+            code,
+            message,
+        )
+
+        self.send_header(
+            "X-Request-ID",
+            self._request_id,
+        )
+
+    def log_error(
+        self,
+        format: str,
+        *args: object,
+    ) -> None:
+        """Suppress raw HTTP error text while tracking socket timeouts."""
+
+        if format.startswith("Request timed out"):
+            self._request_disconnected = True
 
     def setup(self) -> None:
         super().setup()
@@ -150,6 +345,12 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         content_type: str,
         body: bytes,
     ) -> None:
+        if len(body) > MAX_HTTP_RESPONSE_BYTES:
+            self._error(
+                413,
+                "Dashboard response exceeds resource budget.",
+            )
+            return
         self.send_response(status)
 
         self.send_header(
@@ -191,17 +392,17 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             ),
         )
 
+        self.close_connection = True
+        self.send_header("Connection", "close")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=()",
+        )
         self.end_headers()
 
         if self.command != "HEAD":
-            try:
-                self.wfile.write(body)
-
-            except (
-                BrokenPipeError,
-                ConnectionResetError,
-            ):
-                return
+            self.wfile.write(body)
 
     def _error(
         self,
@@ -222,24 +423,11 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         self,
         server: DashboardHTTPServer,
     ) -> bool:
-        # Restrict browser access to local same-origin requests.
+        """Reject ambiguous or non-local request authority."""
 
-        allowed_hosts = {
-            f"{HOST}:{server.server_port}",
-            f"localhost:{server.server_port}",
-        }
-
-        host = self.headers.get(
-            "Host",
-            "",
-        )
-
-        origin = self.headers.get("Origin")
-
-        return (
-            host in allowed_hosts
-            and (origin is None or origin == f"http://{host}")
-            and self.headers.get("Sec-Fetch-Site") != "cross-site"
+        return local_request_allowed(
+            self.headers,
+            server.server_port,
         )
 
     def do_GET(self) -> None:
@@ -263,10 +451,14 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            target = urlsplit(self.path)
+            try:
+                target = urlsplit(self.path)
+
+            except ValueError as exc:
+                raise DashboardError("Invalid request target.") from exc
 
             if target.scheme or target.netloc or target.fragment:
-                raise ValueError("Unsupported request target.")
+                raise DashboardError("Unsupported request target.")
 
             if target.path == "/api/frame":
                 self._frame(
@@ -287,7 +479,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
                 self._historical_counterfactual(server, target.query)
                 return
 
-        except ValueError:
+        except DashboardError:
             self._error(
                 400,
                 "Invalid dashboard request.",
@@ -301,6 +493,17 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if target.path == "/api/health":
+            self._send(
+                200,
+                "application/json; charset=utf-8",
+                json.dumps(
+                    server.diagnostics.snapshot(),
+                    sort_keys=True,
+                ).encode("utf-8"),
+            )
+            return
+
         if target.path == "/api/catalog":
             self._send(
                 200,
@@ -309,6 +512,13 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if target.path == "/api/metrics":
+            self._send(
+                200,
+                "application/json; charset=utf-8",
+                encode_historical_json(server.operational_metrics()),
+            )
+            return
         if target.path == "/api/historical/catalog":
             self._send(
                 200,
@@ -362,39 +572,21 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         static_dir: Path,
         request_path: str,
     ) -> tuple[str, bytes] | None:
-        if "\\" in request_path or "\x00" in request_path:
-            return None
+        """Read only bounded, validated frontend assets."""
 
-        if request_path in SPA_ROUTES:
-            target_file = (static_dir / "index.html").resolve()
-        else:
-            relative = request_path.lstrip("/")
-            if not relative or ".." in Path(relative).parts:
-                return None
-            target_file = (static_dir / relative).resolve()
-
-        if not target_file.is_relative_to(static_dir) or not target_file.is_file():
-            return None
-
-        mime = STATIC_MIME_TYPES.get(target_file.suffix.lower())
-        if mime is None:
-            return None
-
-        return mime, target_file.read_bytes()
+        return read_static_asset(
+            static_dir,
+            request_path,
+            SPA_ROUTES,
+            STATIC_MIME_TYPES,
+        )
 
     def _frame(
         self,
         server: DashboardHTTPServer,
         query: str,
     ) -> None:
-        parameters = parse_qs(
-            query,
-            strict_parsing=True,
-            keep_blank_values=True,
-            max_num_fields=2,
-            encoding="utf-8",
-            errors="strict",
-        )
+        parameters = _parse_query(query, max_num_fields=2)
 
         if (
             "driver_id" not in parameters
@@ -405,7 +597,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             }
             or any(len(values) != 1 or not values[0] for values in parameters.values())
         ):
-            raise ValueError("Invalid frame parameters.")
+            raise DashboardError("Invalid frame parameters.")
 
         cutoff = None
 
@@ -413,7 +605,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             value = parameters["cutoff_ms"][0]
 
             if len(value) > 19 or not value.isascii() or not value.isdecimal():
-                raise ValueError("Invalid cutoff.")
+                raise DashboardError("Invalid cutoff.")
 
             cutoff = int(value)
 
@@ -434,16 +626,9 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         server: DashboardHTTPServer,
         query: str,
     ) -> None:
-        params = parse_qs(
-            query,
-            strict_parsing=True,
-            keep_blank_values=True,
-            max_num_fields=1,
-            encoding="utf-8",
-            errors="strict",
-        )
+        params = _parse_query(query, max_num_fields=1)
         if set(params) != {"digest"} or len(params["digest"]) != 1 or not params["digest"][0]:
-            raise ValueError("Invalid historical session parameters.")
+            raise DashboardError("Invalid historical session parameters.")
 
         payload = server.historical_library.session_payload(params["digest"][0])
         self._send(200, "application/json; charset=utf-8", encode_historical_json(payload))
@@ -453,27 +638,27 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         server: DashboardHTTPServer,
         query: str,
     ) -> None:
-        params = parse_qs(
-            query,
-            strict_parsing=True,
-            keep_blank_values=True,
-            max_num_fields=2,
-            encoding="utf-8",
-            errors="strict",
-        )
+        params = _parse_query(query, max_num_fields=2)
         if set(params) != {"digest", "lap"} or any(
             len(vals) != 1 or not vals[0] for vals in params.values()
         ):
-            raise ValueError("Invalid historical replay parameters.")
+            raise DashboardError("Invalid historical replay parameters.")
 
         lap_raw = params["lap"][0]
         if len(lap_raw) > 4 or not lap_raw.isascii() or not lap_raw.isdecimal():
-            raise ValueError("Invalid replay lap.")
+            raise DashboardError("Invalid replay lap.")
 
-        payload = server.historical_library.replay_frame_payload(
-            params["digest"][0],
-            int(lap_raw),
-        )
+        try:
+            payload = server.historical_library.replay_frame_payload(
+                params["digest"][0],
+                int(lap_raw),
+            )
+        except DashboardWorkBusyError:
+            self._error(
+                503,
+                "Historical analysis is busy; retry shortly.",
+            )
+            return
         self._send(200, "application/json; charset=utf-8", encode_historical_json(payload))
 
     def _historical_counterfactual(
@@ -481,28 +666,28 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         server: DashboardHTTPServer,
         query: str,
     ) -> None:
-        params = parse_qs(
-            query,
-            strict_parsing=True,
-            keep_blank_values=True,
-            max_num_fields=3,
-            encoding="utf-8",
-            errors="strict",
-        )
+        params = _parse_query(query, max_num_fields=3)
         if set(params) != {"digest", "driver_id", "lap"} or any(
             len(vals) != 1 or not vals[0] for vals in params.values()
         ):
-            raise ValueError("Invalid historical counterfactual parameters.")
+            raise DashboardError("Invalid historical counterfactual parameters.")
 
         lap_raw = params["lap"][0]
         if len(lap_raw) > 4 or not lap_raw.isascii() or not lap_raw.isdecimal():
-            raise ValueError("Invalid counterfactual lap.")
+            raise DashboardError("Invalid counterfactual lap.")
 
-        payload = server.historical_library.counterfactual_payload(
-            params["digest"][0],
-            params["driver_id"][0],
-            int(lap_raw),
-        )
+        try:
+            payload = server.historical_library.counterfactual_payload(
+                params["digest"][0],
+                params["driver_id"][0],
+                int(lap_raw),
+            )
+        except DashboardWorkBusyError:
+            self._error(
+                503,
+                "Historical analysis is busy; retry shortly.",
+            )
+            return
         self._send(200, "application/json; charset=utf-8", encode_historical_json(payload))
 
     def _method_not_allowed(self) -> None:
@@ -549,7 +734,7 @@ def create_dashboard_server(
 def main(
     argv: Sequence[str] | None = None,
 ) -> int:
-    """Launch the explicit synthetic demonstration."""
+    """Launch the explicit synthetic demonstration or inspect configuration."""
 
     parser = argparse.ArgumentParser(description=__doc__)
 
@@ -560,83 +745,185 @@ def main(
     )
 
     parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="explicit dashboard TOML configuration file",
+    )
+
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="validate and display configuration without starting the server",
+    )
+
+    parser.add_argument(
         "--port",
         type=int,
-        default=8765,
+        default=None,
+        help="local HTTP port, default 8765",
     )
 
     parser.add_argument(
         "--static-dir",
         type=Path,
         default=None,
-        help="directory containing compiled frontend production assets (index.html)",
+        help="directory containing compiled frontend production assets",
+    )
+
+    parser.add_argument(
+        "--historical-dir",
+        type=Path,
+        default=None,
+        help="directory containing canonical historical race archives",
     )
 
     parser.add_argument(
         "--legacy-ui",
-        action="store_true",
-        help="serve the embedded single-file fallback UI instead of frontend/dist",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="enable or disable the embedded fallback UI",
     )
 
     parser.add_argument(
         "--profile",
         choices=("studio", "standard"),
-        default="studio",
-        help="synthetic demo profile (studio: 5 drivers / 3 cutoffs, standard: 3 drivers / 2 cutoffs)",
+        default=None,
+        help="synthetic demo profile, default studio",
+    )
+
+    parser.add_argument(
+        "--log-level",
+        choices=("INFO", "WARNING", "ERROR"),
+        default="INFO",
+        help="structured operational logging verbosity",
     )
 
     args = parser.parse_args(argv)
 
-    if not args.demo:
+    if not args.demo and not args.check_config:
         parser.error("--demo is required; real timing feeds are not connected.")
 
-    if not 0 <= args.port <= 65535:
-        parser.error("--port must be between 0 and 65535.")
-
-    static_dir = (
-        None
-        if args.legacy_ui
-        else (args.static_dir if args.static_dir else _default_frontend_dist())
-    )
-
-    from f1_rsai.dashboard.dashboard_demo import (
-        build_demo_history,
-        build_studio_demo_history,
-    )
-
-    print(
-        f"Generating synthetic race evidence ({args.profile} profile). Please wait...",
-        flush=True,
-    )
-
-    view, histories = (
-        build_studio_demo_history() if args.profile == "studio" else build_demo_history()
-    )
-
-    anchors = {history.driver_id: history.fingerprint() for history in histories}
-
-    with create_dashboard_server(
-        view,
-        histories,
-        expected_history_fingerprints=anchors,
-        port=args.port,
-        static_dir=static_dir,
-    ) as server:
-        mode = (
-            f"compiled React Command Centre ({static_dir})"
-            if static_dir is not None
-            else "embedded fallback UI"
+    try:
+        configuration = load_dashboard_config(
+            config_path=args.config,
+            port=args.port,
+            profile=args.profile,
+            legacy_ui=args.legacy_ui,
+            static_dir=args.static_dir,
+            historical_dir=args.historical_dir,
         )
+
+    except DashboardConfigurationError as exc:
+        parser.error(str(exc))
+
+    if args.check_config:
         print(
-            f"Serving {mode}. Open {server.url} in your browser. Press Ctrl+C to stop.",
+            json.dumps(
+                configuration.as_dict(),
+                indent=2,
+                sort_keys=True,
+            ),
+            flush=True,
+        )
+        return 0
+
+    with dashboard_logging(args.log_level):
+        return _serve_dashboard(configuration)
+
+
+def _serve_dashboard(
+    configuration: DashboardRuntimeConfig,
+) -> int:
+    """Launch the configured research application with lifecycle diagnostics."""
+
+    stage = "demo_generation"
+
+    log_lifecycle(
+        "startup_started",
+        profile=configuration.profile,
+        stage=stage,
+    )
+
+    try:
+        from f1_rsai.dashboard.dashboard_demo import (
+            build_demo_history,
+            build_studio_demo_history,
+        )
+
+        print(
+            f"Generating synthetic race evidence "
+            f"({configuration.profile} profile). Please wait...",
             flush=True,
         )
 
-        try:
+        view, histories = (
+            build_studio_demo_history()
+            if configuration.profile == "studio"
+            else build_demo_history()
+        )
+
+        anchors = {history.driver_id: history.fingerprint() for history in histories}
+
+        stage = "server_initialization"
+
+        with create_dashboard_server(
+            view,
+            histories,
+            expected_history_fingerprints=anchors,
+            port=configuration.port,
+            static_dir=configuration.static_dir,
+            historical_dir=configuration.historical_dir,
+        ) as server:
+            stage = "serving"
+
+            mode = (
+                f"compiled React Command Centre ({configuration.static_dir})"
+                if configuration.static_dir is not None
+                else "embedded fallback UI"
+            )
+
+            log_lifecycle(
+                "server_started",
+                profile=configuration.profile,
+                port=server.server_port,
+                stage=stage,
+            )
+
+            print(
+                f"Serving {mode}. Open {server.url} in your browser. " "Press Ctrl+C to stop.",
+                flush=True,
+            )
+
             server.serve_forever()
 
-        except KeyboardInterrupt:
-            print("\nDashboard stopped.")
+    except KeyboardInterrupt:
+        print("\nDashboard stopped.")
+
+    except Exception:  # noqa: BLE001
+        # Application-level boundary: report the failed stage without
+        # writing sensitive exception text or traceback details.
+
+        log_lifecycle(
+            "dashboard_failure",
+            profile=configuration.profile,
+            stage=stage,
+            failed=True,
+        )
+
+        print(
+            f"Dashboard could not complete stage: {stage}.",
+            file=sys.stderr,
+            flush=True,
+        )
+
+        return 1
+
+    log_lifecycle(
+        "server_stopped",
+        profile=configuration.profile,
+        stage=stage,
+    )
 
     return 0
 

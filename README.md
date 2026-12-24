@@ -16,7 +16,7 @@ uncertain outcomes and robust strategy selection.
 
 ## Current Development Status
 
-**Current phase: Phase 11 - Production Engineering and Deployment (next)**
+**Current phase: Phase 11 - Offline operational research readiness accepted**
 
 The baseline historical data, predictive modeling, tyre degradation and
 strategy optimization layers are implemented. Phase 7 integrates them into
@@ -114,7 +114,7 @@ Explainable Decision Support
 | 8 | Real-time telemetry and strategy intelligence | Complete |
 | 9 | Explainable strategy recommendations | Complete |
 | 10 | Interactive strategy dashboard and historical analysis | Complete (research scope) |
-| 11 | Production engineering and deployment | Planned |
+| 11 | Operational readiness and application engineering | Offline accepted; online acquisition deferred |
 
 Completed phases refer to their defined baseline scope, not every possible
 future enhancement.
@@ -364,3 +364,36 @@ estimates and are not calibrated live race-strategy recommendations.
 **Production deployment authorization: false.**
 
 **Next phase: Phase 11 - Production Engineering and Deployment.**
+
+<!-- PHASE11_ACCEPTANCE_BEGIN -->
+
+## Phase 11 Acceptance
+
+The local research application has passed the offline operational acceptance gate.
+
+- Full Python regression: 8271 passed, 10 skipped, 69 subtests passed in 1052.81s (0:17:32).
+- Frontend regression: Tests  18 passed (18).
+- Ruff: passed.
+- Black: passed.
+- Mypy: passed.
+- Python dependency integrity: passed.
+- Frontend typecheck: passed.
+- Frontend lint: passed.
+- Compiled frontend build: passed.
+- Full npm dependency audit: passed.
+- Production npm dependency audit: passed.
+- Compiled application HTTP smoke test: passed.
+- Historical reference replay: verified.
+- Reference counterfactual: verified.
+- Local transport security: verified.
+- Reproducibility fingerprint: `2f6813250b70931d20b8aefb69ff39e243f3b4801a83a05549f60a6c3fff090b`.
+- Git diff integrity: passed.
+- Offline Phase 11 research readiness: accepted.
+- Authenticated online acquisition: deferred; not verified.
+- Production deployment authorization: false.
+
+Engineering documentation: [Phase 11](docs/PHASE_11_OPERATIONAL_READINESS.md).
+
+Launch with `launch_dashboard.cmd`.
+
+<!-- PHASE11_ACCEPTANCE_END -->
