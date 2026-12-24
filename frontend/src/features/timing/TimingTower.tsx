@@ -38,7 +38,7 @@ export function TimingTower({
 
   return (
     <Panel
-      title="Live Timing Tower"
+      title="Race Timing Tower"
       subtitle={
         focused && focused.completed_laps !== null
           ? `Focus L${focused.completed_laps}/${scheduledLaps} · Leader L${leaderLap}/${scheduledLaps}`

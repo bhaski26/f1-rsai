@@ -132,7 +132,7 @@ export function HomePage() {
               <Flag size={15} className="text-red" /> Historical Formula 1 Archives
             </>
           }
-          subtitle="Genuine canonical Grand Prix datasets validated locally"
+          subtitle="Validated historical Grand Prix datasets"
           actions={
             <StatusPill variant="cyan">
               {historicalCatalog?.sessions.length ?? 0} Verified
@@ -175,7 +175,7 @@ export function HomePage() {
             </div>
           ) : (
             <p className="text-muted">
-              Open Historical Race Explorer to inspect local canonical archive status.
+              Explore available historical races and their verified evidence.
             </p>
           )}
         </Panel>
@@ -204,7 +204,7 @@ export function HomePage() {
                 <MetricTile
                   label="Backend Status"
                   value="Connected"
-                  sub="Loopback read-only API"
+                  sub="Verified read-only API"
                   tone="good"
                 />
               </div>

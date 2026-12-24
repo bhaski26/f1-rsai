@@ -193,7 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="brand-title">
                   F1<span>RSAI</span>
                 </div>
-                <div className="brand-sub">Studio · Phase 10.4</div>
+                <div className="brand-sub">Studio · v1.0</div>
               </div>
             )}
           </div>
@@ -292,7 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="sidebar-footer">
             <div className="research-pill-block">
               <strong>Research Only · Read-Only</strong>
-              Uncalibrated research platform. Deployment disabled.
+              Research platform. Not authorized for operational race decisions.
             </div>
           </div>
         )}

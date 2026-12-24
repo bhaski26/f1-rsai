@@ -319,8 +319,8 @@ export function HistoricalExplorerPage() {
 
       {catalog.sessions.length === 0 && (
         <EmptyStateBox
-          title="No validated schema-v3 canonical historical races found"
-          detail="Run the FastF1 acquisition pipeline to populate data/processed/fastf1/canonical/ with validated historical races."
+          title="No historical races currently available"
+          detail="The historical archive has not been connected to this application yet."
         />
       )}
 
