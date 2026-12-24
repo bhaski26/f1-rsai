@@ -50,9 +50,17 @@ recalculated for every browser request.
 
 Operational deployment authorization remains false.
 
-## Acceptance
+## Final Acceptance Results
 
-Public release acceptance is pending successful Vercel
-deployment and public endpoint verification.
-
-The v1.0.0 Git tag must not be published before these checks pass.
+- Release version: 1.0.0.
+- Public URL: https://f1-rsai.vercel.app.
+- Verified application commit: 3d104e0.
+- Vercel cloud build: passed.
+- Public endpoint verification: passed.
+- Synthetic drivers verified: 4.
+- Decision frames verified: 12.
+- Snapshot SHA-256: 8e3534252a6d90179daabcc3db4b66eaef45249cb28162896c718ec216ff0143.
+- Historical archive: not published.
+- Local Python server required: false.
+- Operational deployment authorization: false.
+- Release status: accepted as a public research preview.

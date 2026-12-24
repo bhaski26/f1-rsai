@@ -397,3 +397,9 @@ Engineering documentation: [Phase 11](docs/PHASE_11_OPERATIONAL_READINESS.md).
 Launch with `launch_dashboard.cmd`.
 
 <!-- PHASE11_ACCEPTANCE_END -->
+
+## F1-RSAI v1.0.0 Public Release
+
+Live application: https://f1-rsai.vercel.app
+
+Version 1.0.0 is available as a hosted research preview with verified synthetic race strategy evidence, an interactive engineering workstation, explainable recommendations, and automated GitHub-to-Vercel deployment. Historical archive integration remains a subsequent milestone. Operational race strategy authorization remains false.
