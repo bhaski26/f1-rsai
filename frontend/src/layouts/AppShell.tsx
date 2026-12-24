@@ -128,7 +128,17 @@ function findActiveContext(pathname: string): { group: NavGroup; pageLabel: stri
 export function AppShell({ children }: { children: ReactNode }) {
   const { catalog, frame, selectedDriverId, selectDriver } = useStrategy();
 
-  const collapsed = useSettingsStore((s) => s.settings.sidebarCollapsed);
+  const desktopCollapsed = useSettingsStore(
+    (s) => s.settings.sidebarCollapsed,
+  );
+
+  const [isMobile, setIsMobile] = useState(
+    () =>
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 1024px)").matches,
+  );
+
+  const collapsed = !isMobile && desktopCollapsed;
   const updateSetting = useSettingsStore((s) => s.update);
   const unreadCount = useNotificationStore((s) => s.items.filter((i) => !i.read).length);
 
@@ -141,6 +151,46 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+
+    const media = window.matchMedia("(max-width: 1024px)");
+
+    const syncViewport = () => {
+      setIsMobile(media.matches);
+      if (!media.matches) setMobileOpen(false);
+    };
+
+    syncViewport();
+    media.addEventListener("change", syncViewport);
+
+    return () => {
+      media.removeEventListener("change", syncViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMobile || !mobileOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isMobile, mobileOpen]);
 
   // Automatically expand only the active primary section when route changes
   useEffect(() => {
@@ -174,15 +224,30 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
       <div className="top-accent-line" aria-hidden="true" />
 
+      {isMobile && mobileOpen && (
+        <button
+          type="button"
+          className="mobile-nav-backdrop"
+          aria-label="Dismiss navigation menu"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
       <aside
+        id="primary-navigation"
         className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}
         aria-label="Primary navigation"
+        inert={isMobile && !mobileOpen}
+        aria-hidden={isMobile && !mobileOpen ? true : undefined}
       >
         <div className="sidebar-brand">
           <div
             className="brand-lockup"
             style={{ cursor: "pointer" }}
-            onClick={() => navigate("/")}
+            onClick={() => {
+              navigate("/");
+              setMobileOpen(false);
+            }}
           >
             <div className="brand-blades" aria-hidden="true">
               <span className="brand-blade-red" />
@@ -199,7 +264,19 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <button
             type="button"
-            onClick={() => updateSetting("sidebarCollapsed", !collapsed)}
+            className="mobile-sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="desktop-sidebar-toggle"
+            onClick={() =>
+              updateSetting("sidebarCollapsed", !desktopCollapsed)
+            }
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             style={{ padding: "5px 7px", background: "transparent", borderColor: "transparent" }}
@@ -246,7 +323,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     }
                     if (!isOpen) {
                       setExpandedGroupId(group.id);
-                      if (!isGroupActive) {
+                      if (!isGroupActive && !isMobile) {
                         navigate(group.defaultPath);
                       }
                     } else {
@@ -306,6 +383,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="mobile-menu-btn"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileOpen}
+              aria-controls="primary-navigation"
             >
               {mobileOpen ? <X size={16} /> : <Menu size={16} />}
             </button>
@@ -320,7 +399,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <>
                 <span className="topbar-divider topbar-hide-tablet" aria-hidden="true" />
                 <label
-                  className="topbar-hide-mobile"
+                  className="topbar-driver-selector"
                   style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
                 >
                   <span className="sr-only">Selected Driver</span>

@@ -247,7 +247,7 @@ export function HomePage() {
             aria-label="New workspace name"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            style={{ flex: 1, minWidth: 240 }}
+            style={{ flex: 1, minWidth: 0, maxWidth: "100%" }}
           />
           <button type="button" onClick={handleCreate}>
             <FolderPlus size={14} /> Create Workspace

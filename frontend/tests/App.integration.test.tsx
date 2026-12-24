@@ -429,6 +429,27 @@ function mockBackendFetch(options?: { failCatalog?: boolean; withoutSensitivity?
   return spy;
 }
 
+function mockViewport(isMobile: boolean) {
+  const originalMatchMedia = window.matchMedia.bind(window);
+
+  return vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    if (query === "(max-width: 1024px)") {
+      return {
+        matches: isMobile,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+      };
+    }
+
+    return originalMatchMedia(query);
+  });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
@@ -472,6 +493,8 @@ describe("F1-RSAI Studio integration", () => {
   });
 
   it("navigates across Scenario Analysis and Model Integrity views and renders empty sensitivity cleanly", async () => {
+    mockViewport(false);
+
     window.history.pushState({}, "", "/command");
     const user = userEvent.setup();
     mockBackendFetch({ withoutSensitivity: true });
@@ -495,6 +518,100 @@ describe("F1-RSAI Studio integration", () => {
       expect(screen.getByText(/Verified Artifact SHA-256 Digests/i)).toBeInTheDocument();
       expect(screen.getByText(/Disabled \(False\)/i)).toBeInTheDocument();
     });
+  });
+
+  it("opens mobile navigation, expands sections and closes the drawer after navigation", async () => {
+    mockViewport(true);
+
+    window.history.pushState({}, "", "/command");
+
+    const user = userEvent.setup();
+
+    mockBackendFetch({ withoutSensitivity: true });
+
+    render(<App />);
+
+    expect(
+      await screen.findByText(/DATA: SYNTHETIC/i),
+    ).toBeInTheDocument();
+
+    const navigation = document.getElementById("primary-navigation");
+
+    expect(navigation).toBeInTheDocument();
+    expect(navigation).toHaveAttribute("aria-hidden", "true");
+    expect(navigation).toHaveAttribute("inert");
+
+    // Open mobile navigation.
+    await user.click(
+      screen.getByRole("button", { name: "Open menu" }),
+    );
+
+    expect(navigation).not.toHaveAttribute("aria-hidden");
+    expect(navigation).not.toHaveAttribute("inert");
+
+    expect(
+      screen.getByRole("button", { name: "Close menu" }),
+    ).toHaveAttribute("aria-expanded", "true");
+
+    // Expand Simulation without prematurely closing the drawer.
+    await user.click(
+      screen.getByRole("button", { name: /^Simulation$/i }),
+    );
+
+    expect(navigation).not.toHaveAttribute("aria-hidden");
+
+    // Navigate to Scenario Analysis.
+    await user.click(
+      screen.getByRole("link", { name: /Scenario Analysis/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          /Sensitivity analysis was not evaluated for this decision/i,
+        ),
+      ).toBeInTheDocument();
+
+      expect(navigation).toHaveAttribute("aria-hidden", "true");
+      expect(navigation).toHaveAttribute("inert");
+    });
+
+    // Reopen navigation and verify Escape dismissal.
+    await user.click(
+      screen.getByRole("button", { name: "Open menu" }),
+    );
+
+    await user.keyboard("{Escape}");
+
+    expect(navigation).toHaveAttribute("aria-hidden", "true");
+
+    // Verify explicit close button.
+    await user.click(
+      screen.getByRole("button", { name: "Open menu" }),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Close navigation" }),
+    );
+
+    expect(navigation).toHaveAttribute("aria-hidden", "true");
+
+    // Verify backdrop dismissal.
+    await user.click(
+      screen.getByRole("button", { name: "Open menu" }),
+    );
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Dismiss navigation menu",
+      }),
+    );
+
+    expect(navigation).toHaveAttribute("aria-hidden", "true");
+
+    expect(
+      screen.getByRole("button", { name: "Open menu" }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   it("passes AbortSignal to fetch for request cancellation and renders error recovery state on failure", async () => {
