@@ -1,0 +1,142 @@
+:root {
+  color-scheme: dark;
+
+  /* Core Graphite & Midnight Surfaces */
+  --bg-canvas: #0b0d13;
+  --bg-elevated: #10131c;
+  --bg-panel: #151924;
+  --bg-panel-alt: #1b2130;
+  --bg-panel-hover: #232b3e;
+  --bg-inset: #0e1119;
+
+  /* Subtle Surface Depth & Borders */
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.2);
+  --border-strong: rgba(148, 163, 184, 0.34);
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 20px rgba(0, 0, 0, 0.12);
+  --shadow-elevated: 0 12px 36px rgba(0, 0, 0, 0.36);
+
+  /* Typography Colors */
+  --text-primary: #f3f6fb;
+  --text-secondary: #c8d2e2;
+  --text-muted: #8b99b0;
+  --text-dim: #66748c;
+
+  /* Motorsport Signature Accents (Used with restraint) */
+  --accent-red: #e10600;
+  --accent-red-bright: #ff2820;
+  --accent-red-soft: rgba(225, 6, 0, 0.12);
+  --accent-red-border: rgba(225, 6, 0, 0.42);
+
+  --accent-cyan: #14d8c8;
+  --accent-cyan-soft: rgba(20, 216, 200, 0.11);
+  --accent-cyan-border: rgba(20, 216, 200, 0.36);
+
+  --accent-purple: #a78bfa;
+  --accent-purple-soft: rgba(167, 139, 250, 0.12);
+  --accent-purple-border: rgba(167, 139, 250, 0.38);
+
+  --status-green: #22c55e;
+  --status-green-soft: rgba(34, 197, 94, 0.11);
+  --status-green-border: rgba(34, 197, 94, 0.36);
+
+  --status-amber: #f59e0b;
+  --status-amber-soft: rgba(245, 158, 11, 0.12);
+  --status-amber-border: rgba(245, 158, 11, 0.38);
+
+  --status-danger: #f43f5e;
+  --status-danger-soft: rgba(244, 63, 94, 0.12);
+  --status-danger-border: rgba(244, 63, 94, 0.38);
+
+  /* Pirelli Tyre Compound Colors */
+  --tyre-soft: #ef4444;
+  --tyre-medium: #eab308;
+  --tyre-hard: #f1f5f9;
+  --tyre-intermediate: #22c55e;
+  --tyre-wet: #0ea5e9;
+  --tyre-unknown: #7a869a;
+
+  /* Fonts */
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Spacing Scale (4px–48px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radii & Motion */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Default: COMFORTABLE Density Mode */
+  --sidebar-width: 248px;
+  --sidebar-collapsed: 68px;
+  --topbar-height: 58px;
+  --timeline-height: 60px;
+
+  --page-pad-x: var(--space-8);
+  --page-pad-y: var(--space-6);
+  --section-gap: var(--space-6);
+  --panel-pad-x: var(--space-6);
+  --panel-pad-y: var(--space-5);
+  --card-gap: var(--space-4);
+  --table-pad-y: 11px;
+  --table-pad-x: 14px;
+  --control-pad-y: 8px;
+  --control-pad-x: 14px;
+  --body-size: 14px;
+  --body-lh: 1.55;
+  --gap-sm: var(--space-2);
+  --gap-md: var(--space-5);
+  --gap-lg: var(--space-6);
+}
+
+/* Optional: COMPACT Density Mode */
+[data-density="compact"] {
+  --sidebar-width: 228px;
+  --topbar-height: 52px;
+  --page-pad-x: var(--space-5);
+  --page-pad-y: var(--space-4);
+  --section-gap: var(--space-4);
+  --panel-pad-x: var(--space-4);
+  --panel-pad-y: var(--space-4);
+  --card-gap: var(--space-3);
+  --table-pad-y: 7px;
+  --table-pad-x: 10px;
+  --control-pad-y: 6px;
+  --control-pad-x: 11px;
+  --body-size: 13px;
+  --body-lh: 1.45;
+  --gap-md: var(--space-3);
+  --gap-lg: var(--space-4);
+}
+
+/* Optional: ENGINEERING WORKSTATION Density Mode (High Density) */
+[data-density="workstation"] {
+  --sidebar-width: 214px;
+  --topbar-height: 48px;
+  --page-pad-x: var(--space-4);
+  --page-pad-y: var(--space-3);
+  --section-gap: var(--space-3);
+  --panel-pad-x: var(--space-3);
+  --panel-pad-y: var(--space-3);
+  --card-gap: var(--space-2);
+  --table-pad-y: 6px;
+  --table-pad-x: 9px;
+  --control-pad-y: 5px;
+  --control-pad-x: 10px;
+  --body-size: 12.5px;
+  --body-lh: 1.4;
+  --gap-md: var(--space-3);
+  --gap-lg: var(--space-3);
+}

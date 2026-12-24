@@ -16,7 +16,7 @@ uncertain outcomes and robust strategy selection.
 
 ## Current Development Status
 
-**Current phase: Phase 10 - Interactive Strategy Dashboard (next)**
+**Current phase: Phase 11 - Production Engineering and Deployment (next)**
 
 The baseline historical data, predictive modeling, tyre degradation and
 strategy optimization layers are implemented. Phase 7 integrates them into
@@ -113,7 +113,7 @@ Explainable Decision Support
 | 7 | Race simulation and probabilistic evaluation | Complete |
 | 8 | Real-time telemetry and strategy intelligence | Complete |
 | 9 | Explainable strategy recommendations | Complete |
-| 10 | Interactive strategy dashboard | Planned |
+| 10 | Interactive strategy dashboard and historical analysis | Complete (research scope) |
 | 11 | Production engineering and deployment | Planned |
 
 Completed phases refer to their defined baseline scope, not every possible
@@ -193,6 +193,9 @@ of generalization across every circuit or season.
 | [Phase 5](docs/PHASE5_TYRE_DEGRADATION_INTELLIGENCE.md) | Tyre degradation inference |
 | [Phase 6](docs/PHASE_6_PIT_STRATEGY_OPTIMIZATION.md) | Pit strategy optimization |
 | [Phase 7](docs/PHASE_7_RACE_SIMULATION.md) | Race simulation, conditional Monte Carlo and acceptance |
+| [Phase 8](docs/PHASE_8_TELEMETRY_AND_STRATEGY.md) | Real-time telemetry and adaptive strategy |
+| [Phase 9](docs/PHASE_9_EXPLAINABLE_STRATEGY.md) | Explainable strategy recommendations and decision history |
+| [Phase 10](docs/PHASE_10_APPLICATION_ENGINEERING.md) | F1-RSAI Studio frontend, historical race explorer, security and acceptance |
 
 The original research specification is preserved as a historical design
 document. This README reflects the implementation roadmap.
@@ -204,6 +207,7 @@ f1-rsai/
     data/
     docs/
     experiments/
+    frontend/
     src/
         f1_rsai/
     tests/
@@ -276,4 +280,87 @@ Phase 9 research implementation is complete.
 - Ruff, Black, Mypy, dependency and Git integrity checks: passed.
 - Engineering documentation: [Phase 9](docs/PHASE_9_EXPLAINABLE_STRATEGY.md).
 - Production deployment authorization: false.
-- Next milestone: Phase 10 - Interactive Strategy Dashboard.
+- Phase 10 has subsequently passed its acceptance gate.
+
+## Phase 10 Acceptance
+
+F1-RSAI Studio is the interactive application layer of the
+F1-RSAI race-strategy research system.
+
+Phase 10 has completed its defined research implementation and
+automated acceptance gate on 24 December 2026.
+
+### Final verified results
+
+| Verification | Result |
+|---|---|
+| Python full regression | 8,126 passed |
+| Python failures | 0 |
+| Platform-dependent skipped tests | 10 |
+| Python subtests | 69 passed |
+| Frontend tests | 18 passed |
+| Frontend test files | 5 passed |
+| Ruff | Passed |
+| Black | 606 files verified |
+| Mypy | 292 source modules verified |
+| TypeScript | Passed |
+| ESLint | Passed |
+| Frontend production build | Passed |
+| npm dependency audits | 0 reported vulnerabilities |
+
+### Application capabilities
+
+- Interactive race-strategy command centre.
+- Historical Formula 1 race explorer.
+- Multi-season cached archive discovery.
+- Driver and race selection.
+- Historical replay with explicit availability boundaries.
+- Counterfactual strategy research.
+- Probabilistic race simulation and scenario analysis.
+- Explainable strategy recommendations.
+- Decision history and experiment inspection.
+- Interactive telemetry and tyre visualizations.
+- Six application themes and configurable interface density.
+- Local workspace persistence and data export.
+
+### Application startup
+
+Activate the Python virtual environment and install the locked
+frontend dependencies:
+
+    npm --prefix frontend ci
+
+Build the production frontend:
+
+    npm --prefix frontend run build
+
+Launch the complete application:
+
+    python -m f1_rsai.dashboard.dashboard_server --demo --profile studio
+
+Open http://127.0.0.1:8765 in a web browser.
+
+### Historical analysis boundaries
+
+The application dynamically discovers validated locally cached
+historical race archives.
+
+The verified actual historical reference archive is the
+2024 Japanese Grand Prix.
+
+On-demand acquisition of every historical season and race
+directly from the application has not yet been implemented.
+
+Unavailable high-frequency telemetry is not fabricated.
+
+Historical counterfactual outcomes remain bounded research
+estimates and are not calibrated live race-strategy recommendations.
+
+### Engineering documentation
+
+- [Phase 10 Dashboard](docs/PHASE_10_DASHBOARD.md)
+- [Phase 10 Application Engineering](docs/PHASE_10_APPLICATION_ENGINEERING.md)
+
+**Production deployment authorization: false.**
+
+**Next phase: Phase 11 - Production Engineering and Deployment.**

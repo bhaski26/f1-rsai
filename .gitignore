@@ -225,3 +225,15 @@ data/processed/
 
 # External provider caches
 data/cache/
+
+# Frontend browser test artifacts
+frontend/playwright-report/
+frontend/test-results/
+
+# Local phase source archive snapshots
+phase6_source.zip
+phase7_6_13_checkpoint.zip
+phase7_current_source.zip
+
+# TypeScript incremental build metadata
+/frontend/**/*.tsbuildinfo
