@@ -1,0 +1,88 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci && node scripts/vercel-build.mjs --prepare",
+  "buildCommand": "node scripts/vercel-build.mjs --build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/command",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/historical",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/strategy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/explanations",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/simulation",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/telemetry",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tyres",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/scenarios",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/history",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/experiments",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/data",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/integrity",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/help",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        }
+      ]
+    }
+  ]
+}

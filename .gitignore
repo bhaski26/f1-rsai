@@ -237,3 +237,7 @@ phase7_current_source.zip
 
 # TypeScript incremental build metadata
 /frontend/**/*.tsbuildinfo
+/frontend/server/researchSnapshot.generated.js
+/frontend/server/researchSnapshot.generated.tmp
+/frontend/.vercel/
+/.vercel/
