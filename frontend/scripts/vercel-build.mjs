@@ -125,6 +125,7 @@ if (mode === "--prepare") {
   run(process.execPath, [
     "--test",
     "scripts/test-release-api.mjs",
+    "scripts/test-public-history.mjs",
   ]);
 
   run("npm", ["run", "typecheck"]);

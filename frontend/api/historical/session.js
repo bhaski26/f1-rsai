@@ -1,3 +1,3 @@
-import { createHandler } from "../../server/research.mjs";
+import { createPublicHistoricalHandler } from "../../server/publicHistorical.mjs";
 
-export default { fetch: createHandler("historical_session") };
+export default { fetch: createPublicHistoricalHandler("session") };
